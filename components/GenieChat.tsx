@@ -7,16 +7,19 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import type { Cart, Order, UserProfile } from "@/lib/types";
 import { CartPanel } from "./CartPanel";
+import { CategoryRow } from "./CategoryRow";
 import { HeaderBar } from "./HeaderBar";
+import { HeroSection } from "./HeroSection";
 import { ProfileModal } from "./ProfileModal";
 import {
   ResultCards,
   type DishCardItem,
   type RestaurantCardItem,
 } from "./ResultCards";
+import { CardShimmerGrid } from "./ui/CardShimmer";
 
 interface ToolTraceItem {
   tool: string;
@@ -31,6 +34,15 @@ interface ChatMessage {
   traces?: ToolTraceItem[];
   restaurants?: RestaurantCardItem[];
   dishes?: DishCardItem[];
+}
+
+interface FlyingDish {
+  id: string;
+  name: string;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -58,12 +70,6 @@ interface SpeechRecognitionLike {
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
-const STARTER_CHIPS = [
-  "Bengaluru me veg biryani dhundho",
-  "Something light under 300",
-  "Mera usual order repeat karo",
-];
-
 function getSpeechCtor(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
   const w = window as unknown as {
@@ -71,6 +77,48 @@ function getSpeechCtor(): SpeechRecognitionCtor | null {
     webkitSpeechRecognition?: SpeechRecognitionCtor;
   };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+function TypingDots() {
+  return (
+    <span className="inline-flex items-center gap-1 py-1">
+      {[0, 1, 2].map((i) => (
+        <motion.span
+          key={i}
+          className="h-1.5 w-1.5 rounded-full bg-orange-500"
+          animate={{ y: [0, -4, 0] }}
+          transition={{
+            duration: 0.6,
+            repeat: Infinity,
+            ease: "easeOut",
+            delay: i * 0.12,
+          }}
+        />
+      ))}
+    </span>
+  );
+}
+
+function CheckDrawIcon({ ok }: { ok: boolean }) {
+  if (!ok) {
+    return (
+      <span className="inline-block h-2 w-2 rounded-full bg-red-500" />
+    );
+  }
+  return (
+    <svg viewBox="0 0 16 16" className="h-3 w-3 text-green-600" fill="none">
+      <motion.path
+        d="M3.5 8.5 6.5 11.5 12.5 4.5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={{ pathLength: 0 }}
+        animate={{ pathLength: 1 }}
+        transition={{ duration: 0.28, ease: "easeOut" }}
+      />
+    </svg>
+  );
 }
 
 export function GenieChat() {
@@ -88,7 +136,11 @@ export function GenieChat() {
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [activeFilter, setActiveFilter] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(
+    null
+  );
+  const [flyingDish, setFlyingDish] = useState<FlyingDish | null>(null);
 
   const voiceSupported = useSyncExternalStore(
     () => () => {},
@@ -98,12 +150,13 @@ export function GenieChat() {
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const msgCounterRef = useRef(0);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const latestReplyRef = useRef<HTMLDivElement | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
+  const showToast = useCallback((msg: string, isError = false) => {
+    setToast({ msg, isError });
     setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
+      setToast((curr) => (curr?.msg === msg ? null : curr));
     }, 3200);
   }, []);
 
@@ -136,17 +189,22 @@ export function GenieChat() {
   }, [refreshCart]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    latestReplyRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }, [messages.length]);
 
-  const handleDemoLogin = async () => {
+  const handleDemoLogin = async (): Promise<UserProfile | null> => {
     const res = await fetch("/api/auth/demo", { method: "POST" });
     const json = (await res.json()) as { user?: UserProfile };
     if (res.ok && json.user) {
       setUser(json.user);
       await refreshCart();
       showToast("Demo session started (veg, Bengaluru, Rs 500).");
+      return json.user;
     }
+    return null;
   };
 
   const speakIfVoice = (usedVoice: boolean, text: string) => {
@@ -163,9 +221,13 @@ export function GenieChat() {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
 
-    if (!user) {
-      setProfileOpen(true);
-      return;
+    let activeUser = user;
+    if (!activeUser) {
+      activeUser = await handleDemoLogin();
+      if (!activeUser) {
+        setProfileOpen(true);
+        return;
+      }
     }
 
     msgCounterRef.current += 1;
@@ -202,7 +264,7 @@ export function GenieChat() {
       });
 
       if (!res.ok || !res.body) {
-        showToast("Could not reach Genie. Please try again.");
+        showToast("Could not reach Genie. Please try again.", true);
         return;
       }
 
@@ -286,7 +348,7 @@ export function GenieChat() {
             if (payload.cart) setCart(payload.cart);
             setCartWarning(payload.warning ?? null);
           } else if (eventName === "error" && payload.error) {
-            showToast(payload.error);
+            showToast(payload.error, true);
           }
         }
       }
@@ -299,7 +361,34 @@ export function GenieChat() {
     }
   };
 
-  const handleAddDish = async (dish: DishCardItem): Promise<boolean> => {
+  const triggerFlyToCart = (dishName: string, sourceRect?: DOMRect) => {
+    if (!sourceRect || typeof document === "undefined") return;
+    const desktopTarget = document
+      .getElementById("desktop-cart-target")
+      ?.getBoundingClientRect();
+    const mobileTarget = document
+      .getElementById("header-cart-badge")
+      ?.getBoundingClientRect();
+    const targetRect =
+      desktopTarget && desktopTarget.width > 0 ? desktopTarget : mobileTarget;
+    if (!targetRect) return;
+
+    const id = `fly_${Date.now()}`;
+    setFlyingDish({
+      id,
+      name: dishName,
+      startX: sourceRect.left + sourceRect.width / 2,
+      startY: sourceRect.top,
+      endX: targetRect.left + targetRect.width / 2,
+      endY: targetRect.top + targetRect.height / 2,
+    });
+    setTimeout(() => setFlyingDish(null), 360);
+  };
+
+  const handleAddDish = async (
+    dish: DishCardItem,
+    sourceRect?: DOMRect
+  ): Promise<boolean> => {
     const res = await fetch("/api/cart", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -311,9 +400,10 @@ export function GenieChat() {
       error?: string;
     };
     if (!res.ok || !json.cart) {
-      showToast(json.error ?? "Could not add dish.");
+      showToast(json.error ?? "Could not add dish.", true);
       return false;
     }
+    triggerFlyToCart(dish.name, sourceRect);
     setCart(json.cart);
     setCartWarning(json.warning ?? null);
     showToast(`Added ${dish.name} to cart.`);
@@ -332,7 +422,7 @@ export function GenieChat() {
       error?: string;
     };
     if (!res.ok || !json.cart) {
-      showToast(json.error ?? "Could not update cart.");
+      showToast(json.error ?? "Could not update cart.", true);
       return;
     }
     setCart(json.cart);
@@ -378,228 +468,301 @@ export function GenieChat() {
 
   const cartCount =
     cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const cartTotal = cart?.subtotal ?? 0;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-white text-zinc-900">
-      <HeaderBar
-        user={user}
-        cartCount={cartCount}
-        demoMode={demoMode}
-        onOpenProfile={() => setProfileOpen(true)}
-        onOpenCart={() => setMobileCartOpen(true)}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className="flex h-screen flex-col overflow-hidden bg-white text-zinc-900">
+        <HeaderBar
+          user={user}
+          cartCount={cartCount}
+          cartTotal={cartTotal}
+          demoMode={demoMode}
+          onOpenProfile={() => setProfileOpen(true)}
+          onOpenCart={() => setMobileCartOpen(true)}
+          onFocusChat={() => inputRef.current?.focus()}
+          onHeaderSearch={(q) => void sendMessage(q)}
+        />
 
-      <AnimatePresence>
-        {toast && (
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              initial={{ opacity: 0, y: -14, scale: 0.92 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.95 }}
+              transition={{ type: "spring", stiffness: 420, damping: 22 }}
+              className={`fixed top-16 right-4 z-50 max-w-sm rounded-lg border px-4 py-2.5 text-xs font-medium shadow-lg ${
+                toast.isError
+                  ? "border-red-300 bg-red-600 text-white"
+                  : "border-zinc-700 bg-[#131921] text-white"
+              }`}
+            >
+              {toast.msg}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {flyingDish && (
           <motion.div
-            initial={{ opacity: 0, y: -12, scale: 0.94 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.95 }}
-            transition={{ type: "spring", stiffness: 420, damping: 24 }}
-            className="fixed top-16 right-4 z-50 max-w-sm rounded-lg border border-zinc-200 bg-[#131921] px-4 py-2.5 text-xs font-medium text-white shadow-lg"
+            key={flyingDish.id}
+            initial={{
+              x: flyingDish.startX,
+              y: flyingDish.startY,
+              scale: 1,
+              opacity: 0.95,
+            }}
+            animate={{
+              x: flyingDish.endX,
+              y: [flyingDish.startY, Math.min(flyingDish.startY, flyingDish.endY) - 48, flyingDish.endY],
+              scale: 0.35,
+              opacity: 0.2,
+            }}
+            transition={{ duration: 0.34, ease: "easeOut" }}
+            className="pointer-events-none fixed top-0 left-0 z-50 -translate-x-1/2 -translate-y-1/2 rounded-full bg-orange-500 px-3 py-1 text-xs font-bold text-white shadow-md"
           >
-            {toast}
+            {flyingDish.name}
           </motion.div>
         )}
-      </AnimatePresence>
 
-      {demoMode && (
-        <div className="shrink-0 border-b border-zinc-200 bg-zinc-100 px-4 py-1.5 text-center text-xs text-zinc-700">
-          Demo mode: basic commands work. Add a Gemini key for full chat.
-        </div>
-      )}
+        {demoMode && (
+          <div className="shrink-0 border-b border-zinc-200 bg-zinc-100 px-4 py-1 text-center text-xs text-zinc-700">
+            Demo mode: basic commands work. Add a Gemini key for full chat.
+          </div>
+        )}
 
-      <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-4 overflow-hidden bg-zinc-100 p-3 sm:p-4">
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xs">
-          <div className="flex-1 space-y-4 overflow-y-auto p-4">
-            {!loadingAuth && !user && (
-              <div className="mx-auto my-8 max-w-md rounded-lg border border-zinc-200 bg-zinc-50 p-5 text-center">
-                <h1 className="text-lg font-bold text-zinc-900">
-                  Order food by talking to Genie
-                </h1>
-                <p className="mt-1.5 text-sm text-zinc-600">
-                  Start a one-click guest session or sign in to save your diet
-                  and allergen preferences.
-                </p>
-                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    onClick={handleDemoLogin}
-                    className="min-h-[44px] flex-1 rounded-md bg-orange-500 px-4 text-sm font-semibold text-white hover:bg-orange-600"
-                  >
-                    Try Demo (1-click)
-                  </motion.button>
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() => setProfileOpen(true)}
-                    className="min-h-[44px] flex-1 rounded-md border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-100"
-                  >
-                    Log in / Sign up
-                  </motion.button>
-                </div>
-              </div>
-            )}
+        <HeroSection onSelectPrompt={(p) => void sendMessage(p)} />
+        <CategoryRow
+          activeFilter={activeFilter}
+          onSelectCategory={(q) => void sendMessage(q)}
+          onToggleFilter={(id, q) => {
+            setActiveFilter((prev) => (prev === id ? null : id));
+            void sendMessage(q);
+          }}
+        />
 
-            {user && messages.length === 0 && (
-              <div className="py-6">
-                <p className="text-sm font-medium text-zinc-700">
-                  Ask Genie in English or Hinglish:
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {STARTER_CHIPS.map((chip) => (
+        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-4 overflow-hidden bg-zinc-100 p-3 sm:p-4">
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xs">
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              {!loadingAuth && !user && (
+                <div className="mx-auto my-4 max-w-md rounded-lg border border-zinc-200 bg-zinc-50 p-5 text-center">
+                  <h2 className="text-base font-bold text-zinc-900">
+                    Start ordering with Genie
+                  </h2>
+                  <p className="mt-1 text-xs text-zinc-600">
+                    Try a 1-click guest session or sign in to save your diet and
+                    allergens.
+                  </p>
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                     <motion.button
-                      key={chip}
                       type="button"
                       whileTap={{ scale: 0.97 }}
-                      onClick={() => void sendMessage(chip)}
-                      className="min-h-[44px] rounded-full border border-zinc-300 bg-zinc-50 px-4 text-xs font-medium text-zinc-800 hover:border-orange-500 hover:bg-orange-50"
+                      onClick={() => void handleDemoLogin()}
+                      className="min-h-[44px] flex-1 rounded-md bg-orange-500 px-4 text-sm font-semibold text-white hover:bg-orange-600"
                     >
-                      {chip}
+                      Try Demo (1-click)
                     </motion.button>
-                  ))}
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => setProfileOpen(true)}
+                      className="min-h-[44px] flex-1 rounded-md border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-100"
+                    >
+                      Log in / Sign up
+                    </motion.button>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {messages.map((msg) => (
-              <motion.div
-                key={msg.id}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.22, ease: "easeOut" }}
-                className={`flex flex-col ${
-                  msg.role === "user" ? "items-end" : "items-start"
-                }`}
-              >
-                <div
-                  className={`max-w-[90%] rounded-lg px-3.5 py-2.5 text-sm sm:max-w-[80%] ${
-                    msg.role === "user"
-                      ? "bg-[#131921] text-white"
-                      : "border border-zinc-200 bg-zinc-50 text-zinc-900"
+              {messages.map((msg, msgIdx) => {
+                const isLastAssistant =
+                  msg.role === "assistant" && msgIdx === messages.length - 1;
+                const isLastThinking =
+                  isLastAssistant && sending && !msg.content;
+
+                return (
+                  <motion.div
+                    key={msg.id}
+                    ref={isLastAssistant ? latestReplyRef : undefined}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: "spring", stiffness: 380, damping: 28 }}
+                    className={`flex flex-col ${
+                      msg.role === "user" ? "items-end" : "items-start"
+                    }`}
+                  >
+                    <div
+                      className={`max-w-[90%] rounded-lg px-3.5 py-2.5 text-sm sm:max-w-[80%] ${
+                        msg.role === "user"
+                          ? "bg-[#131921] text-white"
+                          : "border border-zinc-200 bg-zinc-50 text-zinc-900"
+                      }`}
+                    >
+                      {msg.content ? (
+                        msg.content
+                      ) : isLastThinking ? (
+                        <TypingDots />
+                      ) : (
+                        ""
+                      )}
+                    </div>
+
+                    {msg.traces && msg.traces.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {msg.traces.map((t, idx) => (
+                          <motion.span
+                            key={`${msg.id}-t-${idx}`}
+                            initial={{ opacity: 0, y: 4 }}
+                            animate={
+                              t.ok
+                                ? { opacity: 1, y: 0 }
+                                : { opacity: 1, y: 0, x: [0, -3, 3, 0] }
+                            }
+                            transition={{ duration: 0.25, ease: "easeOut" }}
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                              t.ok
+                                ? "border border-zinc-200 bg-white text-zinc-600"
+                                : "border border-red-200 bg-red-50 text-red-700"
+                            }`}
+                          >
+                            <CheckDrawIcon ok={t.ok} />
+                            <span>{t.summary}</span>
+                          </motion.span>
+                        ))}
+                      </div>
+                    )}
+
+                    {isLastThinking && !msg.restaurants && !msg.dishes && (
+                      <div className="w-full">
+                        <CardShimmerGrid count={3} />
+                      </div>
+                    )}
+
+                    {(msg.restaurants || msg.dishes) && (
+                      <div className="w-full">
+                        <ResultCards
+                          restaurants={msg.restaurants}
+                          dishes={msg.dishes}
+                          cart={cart}
+                          userBudget={user?.budget ?? 500}
+                          onSelectRestaurant={(r) =>
+                            void sendMessage(`Show menu for ${r.name} (${r.id})`)
+                          }
+                          onAddDish={handleAddDish}
+                          onUpdateQty={handleUpdateQty}
+                        />
+                      </div>
+                    )}
+                  </motion.div>
+                );
+              })}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendMessage(input);
+              }}
+              className="sticky bottom-0 flex items-center gap-2 border-t border-zinc-200 bg-white p-3"
+            >
+              <input
+                ref={inputRef}
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Type in English or Hinglish..."
+                disabled={sending}
+                className="min-h-[44px] flex-1 rounded-md border border-zinc-300 px-3 text-sm text-zinc-900 transition-shadow placeholder:text-zinc-400 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 focus:outline-none disabled:bg-zinc-50"
+              />
+
+              {voiceSupported && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  animate={listening ? { scale: [1, 1.06, 1] } : { scale: 1 }}
+                  transition={
+                    listening
+                      ? { duration: 1, repeat: Infinity, ease: "easeInOut" }
+                      : { duration: 0.14 }
+                  }
+                  onClick={handleMicClick}
+                  aria-label={listening ? "Stop voice input" : "Start voice input"}
+                  className={`min-h-[44px] min-w-[44px] rounded-md border px-3 text-xs font-semibold ${
+                    listening
+                      ? "border-red-500 bg-red-50 text-red-600"
+                      : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
                   }`}
                 >
-                  {msg.content || (msg.role === "assistant" && sending ? "..." : "")}
-                </div>
+                  {listening ? "Stop" : "Mic"}
+                </motion.button>
+              )}
 
-                {msg.traces && msg.traces.length > 0 && (
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {msg.traces.map((t, idx) => (
-                      <motion.span
-                        key={`${msg.id}-t-${idx}`}
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={
-                          t.ok
-                            ? { opacity: 1, y: 0 }
-                            : { opacity: 1, y: 0, x: [0, -3, 3, 0] }
-                        }
-                        transition={{ duration: 0.25, ease: "easeOut" }}
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                          t.ok
-                            ? "border border-zinc-200 bg-white text-zinc-600"
-                            : "border border-red-200 bg-red-50 text-red-700"
-                        }`}
-                      >
-                        {t.summary}
-                      </motion.span>
-                    ))}
-                  </div>
-                )}
-
-                {(msg.restaurants || msg.dishes) && (
-                  <div className="w-full">
-                    <ResultCards
-                      restaurants={msg.restaurants}
-                      dishes={msg.dishes}
-                      onSelectRestaurant={(r) =>
-                        void sendMessage(`Show menu for ${r.name} (${r.id})`)
-                      }
-                      onAddDish={handleAddDish}
-                    />
-                  </div>
-                )}
-              </motion.div>
-            ))}
-
-            <div ref={bottomRef} />
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendMessage(input);
-            }}
-            className="sticky bottom-0 flex items-center gap-2 border-t border-zinc-200 bg-white p-3"
-          >
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={
-                user
-                  ? "Type in English or Hinglish..."
-                  : "Start demo or sign in to chat..."
-              }
-              disabled={!user || sending}
-              className="min-h-[44px] flex-1 rounded-md border border-zinc-300 px-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-orange-500 focus:outline-none disabled:bg-zinc-50"
-            />
-
-            {voiceSupported && user && (
               <motion.button
-                type="button"
+                type="submit"
+                disabled={sending || !input.trim()}
                 whileTap={{ scale: 0.97 }}
-                onClick={handleMicClick}
-                aria-label={listening ? "Stop voice input" : "Start voice input"}
-                className={`min-h-[44px] min-w-[44px] rounded-md border px-3 text-xs font-semibold ${
-                  listening
-                    ? "border-red-500 bg-red-50 text-red-600"
-                    : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
-                }`}
+                className="flex min-h-[44px] min-w-[72px] items-center justify-center rounded-md bg-orange-500 px-4 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50"
               >
-                {listening ? "Stop" : "Mic"}
+                {sending ? (
+                  <motion.span
+                    aria-label="Sending"
+                    className="h-4 w-4 rounded-full border-2 border-white border-t-transparent"
+                    animate={{ rotate: 360 }}
+                    transition={{ duration: 0.7, repeat: Infinity, ease: "linear" }}
+                  />
+                ) : (
+                  "Send"
+                )}
               </motion.button>
-            )}
+            </form>
+          </main>
 
+          <CartPanel
+            cart={cart}
+            warning={cartWarning}
+            activeOrder={activeOrder}
+            mobileOpen={mobileCartOpen}
+            onCloseMobile={() => setMobileCartOpen(false)}
+            onUpdateQty={handleUpdateQty}
+            onClearCart={handleClearCart}
+            onOrderPlaced={(order) => {
+              setActiveOrder(order);
+              void refreshCart();
+            }}
+            onOrderUpdated={(order) => setActiveOrder(order)}
+            onToast={showToast}
+          />
+        </div>
+
+        {cartCount > 0 && !mobileCartOpen && (
+          <div className="border-t border-zinc-200 bg-white px-4 py-2.5 shadow-md lg:hidden">
             <motion.button
-              type="submit"
-              disabled={!user || sending || !input.trim()}
-              whileTap={{ scale: 0.97 }}
-              className="min-h-[44px] rounded-md bg-orange-500 px-4 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50"
+              type="button"
+              whileTap={{ scale: 0.98 }}
+              onClick={() => setMobileCartOpen(true)}
+              className="flex min-h-[44px] w-full items-center justify-between rounded-xl bg-orange-500 px-4 text-sm font-bold text-white shadow-xs"
             >
-              {sending ? "..." : "Send"}
+              <span>
+                {cartCount} {cartCount === 1 ? "item" : "items"} · Rs {cartTotal}
+              </span>
+              <span>View cart ›</span>
             </motion.button>
-          </form>
-        </main>
+          </div>
+        )}
 
-        <CartPanel
-          cart={cart}
-          warning={cartWarning}
-          activeOrder={activeOrder}
-          mobileOpen={mobileCartOpen}
-          onCloseMobile={() => setMobileCartOpen(false)}
-          onUpdateQty={handleUpdateQty}
-          onClearCart={handleClearCart}
-          onOrderPlaced={(order) => {
-            setActiveOrder(order);
-            void refreshCart();
-          }}
-          onOrderUpdated={(order) => setActiveOrder(order)}
-          onToast={showToast}
-        />
+        {profileOpen && (
+          <ProfileModal
+            user={user}
+            onClose={() => setProfileOpen(false)}
+            onUserUpdated={(updated) => {
+              setUser(updated);
+              void refreshCart();
+            }}
+            onDemoLogin={async () => {
+              await handleDemoLogin();
+            }}
+          />
+        )}
       </div>
-
-      {profileOpen && (
-        <ProfileModal
-          user={user}
-          onClose={() => setProfileOpen(false)}
-          onUserUpdated={(updated) => {
-            setUser(updated);
-            void refreshCart();
-          }}
-          onDemoLogin={handleDemoLogin}
-        />
-      )}
-    </div>
+    </MotionConfig>
   );
 }

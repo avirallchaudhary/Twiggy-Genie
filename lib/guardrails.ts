@@ -13,9 +13,10 @@ export function checkDishAllowed(
   for (const allergen of dish.allergens) {
     const normalized = allergen.trim().toLowerCase();
     if (userAllergens.has(normalized)) {
+      const label = normalized.replace(/_/g, " ");
       return {
         allowed: false,
-        reason: `Not added: ${dish.name} has ${normalized}, and ${normalized} is in your allergen list.`,
+        reason: `Not added: ${dish.name} has ${label}, and ${label} is in your allergen list.`,
       };
     }
   }

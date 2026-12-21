@@ -200,7 +200,7 @@ export function ProfileModal({
                           : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
                       }`}
                     >
-                      {item}
+                      {item.replace(/_/g, " ")}
                     </button>
                   );
                 })}
