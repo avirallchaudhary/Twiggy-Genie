@@ -11,12 +11,16 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import type { Cart, Order, UserProfile } from "@/lib/types";
 import { CartPanel } from "./CartPanel";
 import { CategoryRow } from "./CategoryRow";
+import { FeaturedSection } from "./FeaturedSection";
 import { HeaderBar } from "./HeaderBar";
 import { HeroSection } from "./HeroSection";
+import { MobileBottomNav } from "./MobileBottomNav";
 import { ProfileModal } from "./ProfileModal";
+import { PromoBanners } from "./PromoBanners";
 import {
   ResultCards,
   type DishCardItem,
+  type MenuHeaderInfo,
   type RestaurantCardItem,
 } from "./ResultCards";
 import { CardShimmerGrid } from "./ui/CardShimmer";
@@ -34,6 +38,7 @@ interface ChatMessage {
   traces?: ToolTraceItem[];
   restaurants?: RestaurantCardItem[];
   dishes?: DishCardItem[];
+  menuHeader?: MenuHeaderInfo;
 }
 
 interface FlyingDish {
@@ -136,6 +141,10 @@ export function GenieChat() {
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<"order" | "genie">("order");
+  const [featuredRestaurants, setFeaturedRestaurants] = useState<
+    RestaurantCardItem[]
+  >([]);
   const [activeFilter, setActiveFilter] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(
     null
@@ -187,6 +196,16 @@ export function GenieChat() {
       }
     })();
   }, [refreshCart]);
+
+  useEffect(() => {
+    const city = user?.city ?? "Bengaluru";
+    fetch(`/api/restaurants?city=${encodeURIComponent(city)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { restaurants?: RestaurantCardItem[] } | null) => {
+        if (json?.restaurants) setFeaturedRestaurants(json.restaurants);
+      })
+      .catch(() => {});
+  }, [user?.city]);
 
   useEffect(() => {
     latestReplyRef.current?.scrollIntoView({
@@ -324,6 +343,28 @@ export function GenieChat() {
               | RestaurantCardItem[]
               | undefined;
             const dishes = payload.data.dishes as DishCardItem[] | undefined;
+            const menuHeader =
+              typeof payload.data.restaurant_name === "string"
+                ? {
+                    name: payload.data.restaurant_name,
+                    cuisine:
+                      typeof payload.data.cuisine === "string"
+                        ? payload.data.cuisine
+                        : undefined,
+                    rating:
+                      typeof payload.data.rating === "number"
+                        ? payload.data.rating
+                        : undefined,
+                    eta_minutes:
+                      typeof payload.data.eta_minutes === "number"
+                        ? payload.data.eta_minutes
+                        : undefined,
+                    is_open:
+                      typeof payload.data.is_open === "boolean"
+                        ? payload.data.is_open
+                        : undefined,
+                  }
+                : undefined;
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
@@ -331,6 +372,7 @@ export function GenieChat() {
                       ...m,
                       restaurants: restaurants ?? m.restaurants,
                       dishes: dishes ?? m.dishes,
+                      menuHeader: menuHeader ?? m.menuHeader,
                     }
                   : m
               )
@@ -531,6 +573,7 @@ export function GenieChat() {
         )}
 
         <HeroSection onSelectPrompt={(p) => void sendMessage(p)} />
+        <PromoBanners />
         <CategoryRow
           activeFilter={activeFilter}
           onSelectCategory={(q) => void sendMessage(q)}
@@ -540,9 +583,23 @@ export function GenieChat() {
           }}
         />
 
-        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-4 overflow-hidden bg-zinc-100 p-3 sm:p-4">
+        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-4 overflow-hidden bg-zinc-100 p-3 pb-16 sm:p-4 lg:pb-4">
           <main className="flex min-h-0 min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xs">
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              {messages.length === 0 && (
+                <FeaturedSection
+                  city={user?.city ?? "Bengaluru"}
+                  restaurants={featuredRestaurants}
+                  onSelectRestaurant={(r) => {
+                    setMobileTab("genie");
+                    void sendMessage(`Show menu for ${r.name} (${r.id})`);
+                  }}
+                  onSelectCollection={(q) => {
+                    setMobileTab("genie");
+                    void sendMessage(q);
+                  }}
+                />
+              )}
               {!loadingAuth && !user && (
                 <div className="mx-auto my-4 max-w-md rounded-lg border border-zinc-200 bg-zinc-50 p-5 text-center">
                   <h2 className="text-base font-bold text-zinc-900">
@@ -642,6 +699,7 @@ export function GenieChat() {
                         <ResultCards
                           restaurants={msg.restaurants}
                           dishes={msg.dishes}
+                          menuHeader={msg.menuHeader}
                           cart={cart}
                           userBudget={user?.budget ?? 500}
                           onSelectRestaurant={(r) =>
@@ -734,7 +792,7 @@ export function GenieChat() {
         </div>
 
         {cartCount > 0 && !mobileCartOpen && (
-          <div className="border-t border-zinc-200 bg-white px-4 py-2.5 shadow-md lg:hidden">
+          <div className="fixed inset-x-0 bottom-[52px] z-20 border-t border-zinc-200 bg-white px-4 py-2 shadow-md lg:hidden">
             <motion.button
               type="button"
               whileTap={{ scale: 0.98 }}
@@ -748,6 +806,18 @@ export function GenieChat() {
             </motion.button>
           </div>
         )}
+
+        <MobileBottomNav
+          activeTab={mobileTab}
+          cartCount={cartCount}
+          onSelectTab={(tab) => {
+            setMobileTab(tab);
+            if (tab === "genie") {
+              inputRef.current?.focus();
+            }
+          }}
+          onOpenCart={() => setMobileCartOpen(true)}
+        />
 
         {profileOpen && (
           <ProfileModal

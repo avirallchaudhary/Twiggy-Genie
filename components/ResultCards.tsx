@@ -110,9 +110,18 @@ function buildDishDescription(d: DishCardItem): string {
   return parts.join(" · ");
 }
 
+export interface MenuHeaderInfo {
+  name: string;
+  cuisine?: string;
+  rating?: number;
+  eta_minutes?: number;
+  is_open?: boolean;
+}
+
 interface ResultCardsProps {
   restaurants?: RestaurantCardItem[];
   dishes?: DishCardItem[];
+  menuHeader?: MenuHeaderInfo;
   cart: Cart | null;
   userBudget: number;
   onSelectRestaurant: (restaurant: RestaurantCardItem) => void;
@@ -123,6 +132,7 @@ interface ResultCardsProps {
 export function ResultCards({
   restaurants,
   dishes,
+  menuHeader,
   cart,
   userBudget,
   onSelectRestaurant,
@@ -213,7 +223,36 @@ export function ResultCards({
       )}
 
       {dishes && dishes.length > 0 && (
-        <div className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white">
+        <div className="divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+          {menuHeader && (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-50 px-4 py-3">
+              <div>
+                <h3 className="text-sm font-bold text-zinc-900">
+                  {menuHeader.name}
+                </h3>
+                <p className="text-xs text-zinc-600">
+                  {menuHeader.cuisine ?? "Restaurant"} ·{" "}
+                  <span
+                    className={
+                      menuHeader.is_open === false
+                        ? "font-medium text-zinc-500"
+                        : "font-medium text-green-700"
+                    }
+                  >
+                    {menuHeader.is_open === false ? "Closed" : "Open now"}
+                  </span>
+                  {menuHeader.eta_minutes !== undefined
+                    ? ` · ${menuHeader.eta_minutes} min`
+                    : ""}
+                </p>
+              </div>
+              {menuHeader.rating !== undefined && (
+                <span className="rounded-md bg-green-700 px-2 py-0.5 text-xs font-bold text-white">
+                  {menuHeader.rating.toFixed(1)} ★
+                </span>
+              )}
+            </div>
+          )}
           {dishes.slice(0, 10).map((d) => {
             const isVeg = d.veg_type === "veg";
             const isShaking = shakingId === d.id;

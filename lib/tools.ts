@@ -99,6 +99,9 @@ export async function executeCoreTool(
         data: {
           restaurant_id: menu.restaurant.id,
           restaurant_name: menu.restaurant.name,
+          cuisine: menu.restaurant.cuisine,
+          rating: menu.restaurant.rating,
+          eta_minutes: menu.travelMinutes,
           is_open: menu.restaurant.is_open,
           dishes,
         },
