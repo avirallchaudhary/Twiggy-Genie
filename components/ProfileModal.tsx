@@ -38,6 +38,8 @@ export function ProfileModal({
   onUserUpdated,
   onDemoLogin,
 }: ProfileModalProps) {
+  const [name, setName] = useState(user?.name ?? "");
+  const [address, setAddress] = useState(user?.address ?? "");
   const [city, setCity] = useState(user?.city ?? "Bengaluru");
   const [diet, setDiet] = useState<DietType>(user?.diet ?? "veg");
   const [allergens, setAllergens] = useState<string[]>(user?.allergens ?? []);
@@ -64,6 +66,8 @@ export function ProfileModal({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          name: name.trim(),
+          address: address.trim(),
           city,
           diet,
           allergens,
@@ -138,7 +142,31 @@ export function ProfileModal({
         )}
 
         {user ? (
-          <form onSubmit={handleSaveProfile} className="mt-4 space-y-4">
+          <form onSubmit={handleSaveProfile} className="mt-4 space-y-3.5">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-xs font-medium text-stone-700">
+                Name
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Your name"
+                  className="mt-1 block min-h-[42px] w-full rounded-lg border border-stone-300 px-3 text-sm text-stone-900"
+                />
+              </label>
+
+              <label className="text-xs font-medium text-stone-700">
+                Delivery address
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Street / area"
+                  className="mt-1 block min-h-[42px] w-full rounded-lg border border-stone-300 px-3 text-sm text-stone-900"
+                />
+              </label>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <label className="text-xs font-medium text-zinc-700">
                 City

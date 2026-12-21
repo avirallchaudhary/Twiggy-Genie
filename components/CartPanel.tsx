@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { Cart, Order, OrderStatus } from "@/lib/types";
+import { FoodImage } from "./ui/FoodImage";
 
 interface PreviewData {
   confirmationId: string;
@@ -227,10 +228,17 @@ export function CartPanel({
             {cart.items.map((item) => (
               <div
                 key={item.dishId}
-                className="flex items-center justify-between gap-2 rounded-md border border-zinc-200 bg-zinc-50 p-2.5"
+                className="flex items-center justify-between gap-2.5 rounded-lg border border-stone-200 bg-[#fcfaf7] p-2.5"
               >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-zinc-900">
+                <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-stone-100">
+                  <FoodImage
+                    label={item.dishName}
+                    alt={item.dishName}
+                    sizes="44px"
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-stone-900">
                     {item.dishName}
                   </p>
                   <p className="text-xs font-semibold text-orange-600">

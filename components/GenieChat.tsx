@@ -514,7 +514,7 @@ export function GenieChat() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex h-screen flex-col overflow-hidden bg-white text-zinc-900">
+      <div className="flex h-screen flex-col overflow-hidden bg-[#fcfaf7] text-stone-900">
         <HeaderBar
           user={user}
           cartCount={cartCount}
@@ -583,8 +583,8 @@ export function GenieChat() {
           }}
         />
 
-        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-4 overflow-hidden bg-zinc-100 p-3 pb-16 sm:p-4 lg:pb-4">
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-xs">
+        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-4 overflow-hidden bg-[#f6f3ee] p-3 pb-16 sm:p-4 lg:pb-4">
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-xl border border-stone-200 bg-white shadow-xs">
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
               {messages.length === 0 && (
                 <FeaturedSection

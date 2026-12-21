@@ -53,7 +53,7 @@ export function HeaderBar({
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white px-4 py-2.5 text-zinc-900 shadow-2xs">
+    <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 px-4 py-2.5 text-stone-900 backdrop-blur-xs">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
         <div className="flex shrink-0 items-center gap-3">
           <Link

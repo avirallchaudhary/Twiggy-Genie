@@ -28,7 +28,7 @@ export function PromoBanners() {
         <motion.div
           whileHover={{ y: -2 }}
           transition={{ duration: 0.14, ease: "easeOut" }}
-          className="flex min-w-[280px] shrink-0 items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-[#131921] to-slate-800 px-4 py-3 text-white shadow-xs sm:min-w-0"
+          className="flex min-w-[280px] shrink-0 items-center justify-between gap-3 rounded-xl bg-gradient-to-r from-stone-900 to-stone-800 px-4 py-3 text-white shadow-xs sm:min-w-0"
         >
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wide text-orange-300">

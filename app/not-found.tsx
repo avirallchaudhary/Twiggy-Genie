@@ -2,29 +2,32 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen bg-zinc-100 text-zinc-900">
-      <header className="bg-[#131921] px-4 py-3 text-white shadow-xs">
+    <div className="min-h-screen bg-[#fcfaf7] text-stone-900">
+      <header className="border-b border-stone-200 bg-white px-4 py-3">
         <div className="mx-auto flex max-w-5xl items-center">
-          <Link href="/" className="text-lg font-bold tracking-tight text-white">
+          <Link
+            href="/"
+            className="text-lg font-extrabold tracking-tight text-stone-900"
+          >
             Twiggy Genie
           </Link>
         </div>
       </header>
 
       <main className="mx-auto max-w-md px-4 py-16">
-        <div className="rounded-lg border border-zinc-200 bg-white p-6 text-center shadow-xs">
+        <div className="rounded-xl border border-stone-200 bg-white p-6 text-center shadow-xs">
           <p className="text-sm font-bold text-orange-600">404</p>
-          <h1 className="mt-1 text-xl font-bold text-zinc-900">
+          <h1 className="mt-1 text-xl font-bold text-stone-900">
             Page not found
           </h1>
-          <p className="mt-2 text-sm text-zinc-600">
+          <p className="mt-2 text-sm text-stone-600">
             The page you asked for does not exist.
           </p>
           <Link
             href="/"
-            className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-md bg-orange-500 px-5 text-sm font-semibold text-white hover:bg-orange-600"
+            className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-orange-600 px-5 text-sm font-semibold text-white hover:bg-orange-700"
           >
-            Back to Chat
+            Back to App
           </Link>
         </div>
       </main>

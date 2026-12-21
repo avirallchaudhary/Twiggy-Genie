@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { motion } from "motion/react";
 import type { Cart } from "@/lib/types";
-import { CategoryMark } from "./CategoryRow";
+import { Badge } from "./ui/Badge";
+import { FoodImage } from "./ui/FoodImage";
 
 export interface RestaurantCardItem {
   id: string;
@@ -32,70 +33,12 @@ export interface DishCardItem {
   over_budget_note?: string | null;
 }
 
-function getCuisineVisual(label: string): {
-  gradient: string;
-  icon: "bowl" | "dosa" | "noodles" | "skewer" | "leaf" | "cupcake";
-} {
-  const lower = label.toLowerCase();
-  if (lower.includes("biryani") || lower.includes("pulao")) {
-    return {
-      gradient: "from-amber-500 via-orange-500 to-amber-600 text-white",
-      icon: "bowl",
-    };
-  }
-  if (
-    lower.includes("south") ||
-    lower.includes("dosa") ||
-    lower.includes("idli") ||
-    lower.includes("upma") ||
-    lower.includes("rice")
-  ) {
-    return {
-      gradient: "from-amber-500 via-yellow-500 to-orange-500 text-white",
-      icon: "dosa",
-    };
-  }
-  if (
-    lower.includes("chinese") ||
-    lower.includes("noodle") ||
-    lower.includes("manchurian")
-  ) {
-    return {
-      gradient: "from-rose-500 via-red-500 to-orange-500 text-white",
-      icon: "noodles",
-    };
-  }
-  if (
-    lower.includes("street") ||
-    lower.includes("chaat") ||
-    lower.includes("tikka")
-  ) {
-    return {
-      gradient: "from-orange-500 via-amber-500 to-red-500 text-white",
-      icon: "skewer",
-    };
-  }
-  if (
-    lower.includes("dessert") ||
-    lower.includes("sweet") ||
-    lower.includes("halwa") ||
-    lower.includes("jamun")
-  ) {
-    return {
-      gradient: "from-pink-500 via-rose-500 to-fuchsia-500 text-white",
-      icon: "cupcake",
-    };
-  }
-  if (lower.includes("salad") || lower.includes("healthy")) {
-    return {
-      gradient: "from-teal-500 via-emerald-500 to-green-600 text-white",
-      icon: "leaf",
-    };
-  }
-  return {
-    gradient: "from-red-500 via-orange-500 to-amber-500 text-white",
-    icon: "bowl",
-  };
+export interface MenuHeaderInfo {
+  name: string;
+  cuisine?: string;
+  rating?: number;
+  eta_minutes?: number;
+  is_open?: boolean;
 }
 
 function buildDishDescription(d: DishCardItem): string {
@@ -108,14 +51,6 @@ function buildDishDescription(d: DishCardItem): string {
     parts.push(`Contains ${cleanAllergens.join(", ")}`);
   }
   return parts.join(" · ");
-}
-
-export interface MenuHeaderInfo {
-  name: string;
-  cuisine?: string;
-  rating?: number;
-  eta_minutes?: number;
-  is_open?: boolean;
 }
 
 interface ResultCardsProps {
@@ -166,7 +101,6 @@ export function ResultCards({
       {restaurants && restaurants.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {restaurants.slice(0, 6).map((r) => {
-            const visual = getCuisineVisual(r.cuisine);
             const priceForOne = r.price_band * 150;
 
             return (
@@ -177,43 +111,37 @@ export function ResultCards({
                 whileTap={{ scale: 0.98 }}
                 transition={{ duration: 0.14, ease: "easeOut" }}
                 onClick={() => onSelectRestaurant(r)}
-                className="flex flex-col rounded-2xl bg-white p-2.5 text-left transition-shadow hover:shadow-md"
+                className="group flex flex-col overflow-hidden rounded-xl border border-stone-200 bg-white p-2.5 text-left transition-shadow hover:shadow-md"
               >
-                <div
-                  className={`relative flex h-28 w-full items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br ${visual.gradient}`}
-                >
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 opacity-20"
-                    style={{
-                      backgroundImage:
-                        "radial-gradient(#ffffff 1px, transparent 1px)",
-                      backgroundSize: "12px 12px",
-                    }}
+                <div className="relative h-32 w-full overflow-hidden rounded-lg bg-stone-100">
+                  <FoodImage
+                    label={r.cuisine}
+                    alt={`${r.name} — ${r.cuisine}`}
+                    sizes="(max-width: 640px) 100vw, 300px"
+                    className="transition-transform duration-300 group-hover:scale-105"
                   />
-                  <CategoryMark icon={visual.icon} className="relative h-14 w-14 text-white drop-shadow-xs" />
+                  <span className="absolute bottom-2 right-2 rounded-md bg-white/95 px-2 py-0.5 text-[11px] font-semibold text-stone-800 shadow-xs">
+                    {r.eta_minutes} min
+                  </span>
                 </div>
 
                 <div className="mt-2.5 flex items-center justify-between gap-2">
-                  <h3 className="truncate text-sm font-bold text-zinc-900">
+                  <h3 className="truncate text-sm font-bold text-stone-900">
                     {r.name}
                   </h3>
-                  <span className="shrink-0 rounded-md bg-green-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                  <span className="shrink-0 rounded-md bg-emerald-700 px-1.5 py-0.5 text-[11px] font-bold text-white">
                     {r.rating.toFixed(1)} ★
                   </span>
                 </div>
 
-                <div className="mt-1 flex items-center justify-between gap-2 text-xs text-zinc-500">
+                <div className="mt-1 flex items-center justify-between gap-2 text-xs text-stone-500">
                   <span className="truncate">{r.cuisine}</span>
                   <span className="shrink-0">Rs {priceForOne} for one</span>
                 </div>
 
-                <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-500">
-                  <span className={r.is_open ? "text-green-700 font-medium" : ""}>
-                    {r.is_open ? "Open" : "Closed"}
-                  </span>
-                  <span className="font-medium text-zinc-700">
-                    {r.eta_minutes} min
+                <div className="mt-1 text-[11px] font-medium">
+                  <span className={r.is_open ? "text-emerald-700" : "text-stone-500"}>
+                    {r.is_open ? "Open now" : "Closed"}
                   </span>
                 </div>
               </motion.button>
@@ -223,20 +151,20 @@ export function ResultCards({
       )}
 
       {dishes && dishes.length > 0 && (
-        <div className="divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+        <div className="divide-y divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white shadow-2xs">
           {menuHeader && (
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-50 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#f6f3ee] px-4 py-3">
               <div>
-                <h3 className="text-sm font-bold text-zinc-900">
+                <h3 className="text-sm font-bold text-stone-900">
                   {menuHeader.name}
                 </h3>
-                <p className="text-xs text-zinc-600">
+                <p className="text-xs text-stone-600">
                   {menuHeader.cuisine ?? "Restaurant"} ·{" "}
                   <span
                     className={
                       menuHeader.is_open === false
-                        ? "font-medium text-zinc-500"
-                        : "font-medium text-green-700"
+                        ? "font-medium text-stone-500"
+                        : "font-medium text-emerald-700"
                     }
                   >
                     {menuHeader.is_open === false ? "Closed" : "Open now"}
@@ -247,12 +175,11 @@ export function ResultCards({
                 </p>
               </div>
               {menuHeader.rating !== undefined && (
-                <span className="rounded-md bg-green-700 px-2 py-0.5 text-xs font-bold text-white">
-                  {menuHeader.rating.toFixed(1)} ★
-                </span>
+                <Badge tone="green">{menuHeader.rating.toFixed(1)} ★</Badge>
               )}
             </div>
           )}
+
           {dishes.slice(0, 10).map((d) => {
             const isVeg = d.veg_type === "veg";
             const isShaking = shakingId === d.id;
@@ -260,7 +187,6 @@ export function ResultCards({
             const eta = d.eta_minutes ?? d.prep_minutes + 15;
             const isBestseller = d.rating > 4.5;
             const underBudget = !d.not_orderable && d.price <= userBudget;
-            const visual = getCuisineVisual(d.name);
 
             return (
               <motion.div
@@ -277,38 +203,28 @@ export function ResultCards({
                       title={d.veg_type}
                       className={`inline-block h-3.5 w-3.5 shrink-0 rounded-xs border ${
                         isVeg
-                          ? "border-green-600 bg-green-600"
+                          ? "border-emerald-600 bg-emerald-600"
                           : d.veg_type === "egg"
                             ? "border-amber-500 bg-amber-500"
                             : "border-red-600 bg-red-600"
                       }`}
                     />
-                    {isBestseller && (
-                      <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-700">
-                        Bestseller
-                      </span>
-                    )}
-                    {underBudget && (
-                      <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
-                        Under your budget
-                      </span>
-                    )}
+                    {isBestseller && <Badge tone="orange">Bestseller</Badge>}
+                    {underBudget && <Badge tone="blue">Under your budget</Badge>}
                   </div>
 
-                  <h4 className="mt-1.5 text-sm font-bold text-zinc-900">
+                  <h4 className="mt-1.5 text-sm font-bold text-stone-900">
                     {d.name}
                   </h4>
 
                   <div className="mt-1 flex items-center gap-2">
-                    <span className="text-sm font-bold text-zinc-900">
+                    <span className="text-sm font-bold text-stone-900">
                       Rs {d.price}
                     </span>
-                    <span className="rounded bg-green-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                      {d.rating.toFixed(1)} ★
-                    </span>
+                    <Badge tone="green">{d.rating.toFixed(1)} ★</Badge>
                   </div>
 
-                  <p className="mt-1.5 line-clamp-2 text-xs text-zinc-500">
+                  <p className="mt-1.5 line-clamp-2 text-xs text-stone-500">
                     {buildDishDescription(d)}
                   </p>
 
@@ -326,31 +242,16 @@ export function ResultCards({
                 </div>
 
                 <div className="relative flex w-28 shrink-0 flex-col items-center">
-                  <div
-                    className={`relative flex h-24 w-28 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br ${
-                      d.not_orderable
-                        ? "from-red-200 to-rose-200 text-red-500"
-                        : visual.gradient
-                    }`}
-                  >
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 opacity-20"
-                      style={{
-                        backgroundImage:
-                          "radial-gradient(#ffffff 1px, transparent 1px)",
-                        backgroundSize: "10px 10px",
-                      }}
+                  <div className="relative h-24 w-28 overflow-hidden rounded-xl bg-stone-100 shadow-xs">
+                    <FoodImage
+                      label={`${menuHeader?.cuisine ?? ""} ${d.name}`}
+                      alt={d.name}
+                      sizes="112px"
                     />
-                    <span className="absolute top-1.5 left-1.5 rounded bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-zinc-900 shadow-2xs">
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent" />
+                    <span className="absolute top-1.5 left-1.5 rounded bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-stone-900 shadow-2xs">
                       {eta} MINS
                     </span>
-                    <CategoryMark
-                      icon={visual.icon}
-                      className={`relative h-12 w-12 ${
-                        d.not_orderable ? "text-red-500" : "text-white drop-shadow-xs"
-                      }`}
-                    />
                   </div>
 
                   <div className="relative z-10 -mt-4 w-24">
@@ -358,12 +259,12 @@ export function ResultCards({
                       <button
                         type="button"
                         disabled
-                        className="min-h-[36px] w-full cursor-not-allowed rounded-lg border border-red-200 bg-red-50 text-xs font-bold uppercase text-red-400 shadow-xs"
+                        className="min-h-[36px] w-full cursor-not-allowed rounded-lg border border-red-200 bg-red-50 text-xs font-bold uppercase text-red-500 shadow-xs"
                       >
                         Blocked
                       </button>
                     ) : qty > 0 ? (
-                      <div className="flex min-h-[36px] w-full items-center justify-between rounded-lg bg-orange-500 px-1.5 text-white shadow-md">
+                      <div className="flex min-h-[36px] w-full items-center justify-between rounded-lg bg-orange-600 px-1.5 text-white shadow-md">
                         <motion.button
                           type="button"
                           whileTap={{ scale: 0.9 }}
@@ -390,7 +291,7 @@ export function ResultCards({
                         whileTap={{ scale: 0.97 }}
                         transition={{ duration: 0.12, ease: "easeOut" }}
                         onClick={(e) => handleAddClick(d, e)}
-                        className="min-h-[36px] w-full rounded-lg border border-orange-500 bg-orange-50 text-xs font-extrabold uppercase text-orange-600 shadow-sm hover:bg-orange-100"
+                        className="min-h-[36px] w-full rounded-lg border border-orange-500 bg-white text-xs font-extrabold uppercase text-orange-600 shadow-md hover:bg-orange-50"
                       >
                         ADD
                       </motion.button>

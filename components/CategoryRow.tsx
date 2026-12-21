@@ -2,51 +2,24 @@
 
 import { useRef } from "react";
 import { motion } from "motion/react";
+import { FoodImage } from "./ui/FoodImage";
 
 export interface CategoryItem {
   label: string;
   query: string;
-  accent: string;
+  imageLabel: string;
   icon: "bowl" | "dosa" | "noodles" | "skewer" | "leaf" | "cupcake";
 }
 
 const CATEGORIES: CategoryItem[] = [
-  {
-    label: "Biryani",
-    query: "Show biryani options",
-    accent: "from-amber-100 to-orange-100 text-amber-800",
-    icon: "bowl",
-  },
-  {
-    label: "South Indian",
-    query: "Show South Indian food",
-    accent: "from-yellow-100 to-amber-100 text-amber-800",
-    icon: "dosa",
-  },
-  {
-    label: "Chinese",
-    query: "Show Chinese food",
-    accent: "from-rose-100 to-orange-100 text-rose-700",
-    icon: "noodles",
-  },
-  {
-    label: "Street Food",
-    query: "Show street food",
-    accent: "from-orange-100 to-yellow-100 text-orange-800",
-    icon: "skewer",
-  },
-  {
-    label: "Healthy",
-    query: "Show light veg food under 300",
-    accent: "from-green-100 to-emerald-100 text-green-700",
-    icon: "leaf",
-  },
-  {
-    label: "Desserts",
-    query: "Show desserts",
-    accent: "from-pink-100 to-rose-100 text-pink-700",
-    icon: "cupcake",
-  },
+  { label: "Biryani", query: "Show biryani options", imageLabel: "biryani", icon: "bowl" },
+  { label: "South Indian", query: "Show South Indian food", imageLabel: "south indian", icon: "dosa" },
+  { label: "North Indian", query: "Show North Indian food", imageLabel: "north indian", icon: "bowl" },
+  { label: "Chinese", query: "Show Chinese food", imageLabel: "chinese", icon: "noodles" },
+  { label: "Street Food", query: "Show street food", imageLabel: "street food", icon: "skewer" },
+  { label: "Healthy", query: "Show light veg food under 300", imageLabel: "healthy", icon: "leaf" },
+  { label: "Seafood", query: "Show seafood options", imageLabel: "seafood", icon: "bowl" },
+  { label: "Desserts", query: "Show desserts", imageLabel: "desserts", icon: "cupcake" },
 ];
 
 export const FILTER_CHIPS = [
@@ -125,12 +98,12 @@ export function CategoryRow({
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const scrollRight = () => {
-    scrollRef.current?.scrollBy({ left: 220, behavior: "smooth" });
+    scrollRef.current?.scrollBy({ left: 240, behavior: "smooth" });
   };
 
   return (
     <>
-      <section className="border-b border-zinc-200 bg-white px-4 py-2.5">
+      <section className="border-b border-stone-200 bg-white px-4 py-2.5">
         <div className="mx-auto flex max-w-7xl items-center gap-2 overflow-x-auto">
           {FILTER_CHIPS.map((chip) => {
             const active = activeFilter === chip.id;
@@ -142,10 +115,10 @@ export function CategoryRow({
                 whileTap={{ scale: 0.97 }}
                 transition={{ duration: 0.14, ease: "easeOut" }}
                 onClick={() => onToggleFilter(chip.id, chip.query)}
-                className={`min-h-[40px] shrink-0 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
+                className={`min-h-[38px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
                   active
-                    ? "border-orange-500 bg-orange-500 text-white"
-                    : "border-zinc-300 bg-white text-zinc-700 hover:border-orange-400"
+                    ? "border-orange-600 bg-orange-600 text-white shadow-2xs"
+                    : "border-stone-300 bg-white text-stone-700 hover:border-orange-500 hover:text-orange-700"
                 }`}
               >
                 {chip.label}
@@ -158,20 +131,18 @@ export function CategoryRow({
       <motion.section
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.25, delay: 0.05, ease: "easeOut" }}
-        className="group relative border-b border-zinc-200 bg-zinc-100/80 px-4 py-4"
+        transition={{ duration: 0.24, delay: 0.04, ease: "easeOut" }}
+        className="group relative border-b border-stone-200 bg-[#f6f3ee] px-4 py-4"
       >
         <div className="mx-auto max-w-7xl">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-base font-bold text-zinc-900 sm:text-lg">
-              Inspiration for your first order
-            </h2>
-          </div>
+          <h2 className="mb-3 text-base font-bold tracking-tight text-stone-900 sm:text-lg">
+            Inspiration for your first order
+          </h2>
 
           <div className="relative">
             <div
               ref={scrollRef}
-              className="flex items-center gap-5 overflow-x-auto pb-1 sm:gap-7 lg:justify-between"
+              className="flex items-center gap-5 overflow-x-auto pb-1 sm:gap-6 lg:justify-between"
             >
               {CATEGORIES.map((cat) => (
                 <motion.button
@@ -181,14 +152,16 @@ export function CategoryRow({
                   whileTap={{ scale: 0.97 }}
                   transition={{ duration: 0.14, ease: "easeOut" }}
                   onClick={() => onSelectCategory(cat.query)}
-                  className="flex shrink-0 flex-col items-center gap-1.5 text-center"
+                  className="flex shrink-0 flex-col items-center gap-2 text-center"
                 >
-                  <span
-                    className={`flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br ${cat.accent} shadow-xs ring-1 ring-black/5 sm:h-20 sm:w-20 lg:h-22 lg:w-22`}
-                  >
-                    <CategoryMark icon={cat.icon} className="h-9 w-9" />
+                  <span className="relative h-16 w-16 overflow-hidden rounded-full border-2 border-white shadow-sm ring-1 ring-stone-200 sm:h-20 sm:w-20">
+                    <FoodImage
+                      label={cat.imageLabel}
+                      alt={cat.label}
+                      sizes="80px"
+                    />
                   </span>
-                  <span className="text-xs font-semibold text-zinc-800">
+                  <span className="text-xs font-semibold text-stone-800">
                     {cat.label}
                   </span>
                 </motion.button>
@@ -199,7 +172,7 @@ export function CategoryRow({
               type="button"
               onClick={scrollRight}
               aria-label="Scroll categories right"
-              className="absolute top-6 right-0 hidden h-9 w-9 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-700 opacity-0 shadow-md transition-opacity group-hover:opacity-100 sm:flex"
+              className="absolute top-6 right-0 hidden h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-700 opacity-0 shadow-md transition-opacity group-hover:opacity-100 sm:flex"
             >
               ›
             </button>
