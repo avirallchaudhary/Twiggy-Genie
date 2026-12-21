@@ -2,6 +2,8 @@ export type DietType = "veg" | "jain" | "eggetarian" | "nonveg";
 
 export type VegType = "veg" | "egg" | "nonveg";
 
+export type UserRole = "customer" | "admin";
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -11,6 +13,7 @@ export interface UserProfile {
   diet: DietType;
   allergens: string[];
   budget: number;
+  role?: UserRole;
   createdAt: string;
 }
 

@@ -1,5 +1,5 @@
-import { GenieChat } from "@/components/GenieChat";
+import { HomeClient } from "@/components/HomeClient";
 
-export default function Home() {
-  return <GenieChat />;
+export default function HomePage() {
+  return <HomeClient />;
 }

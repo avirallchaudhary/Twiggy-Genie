@@ -192,8 +192,8 @@ async function runDemoAgent(
       : String(menu.data.error ?? `Restaurant ${restId} not found.`);
   }
 
-  // Repeat usual order -> use last order's restaurant in the same city, or pick top open restaurant
-  if (/\b(repeat|usual)\b/i.test(lower)) {
+  // Repeat usual order -> use last order's restaurant in the same city, or return honest empty state
+  if (/\b(repeat|usual|previous\s+order)\b/i.test(lower)) {
     const orders = await listOrders(user.id);
     const sameCityOrder = orders.find(
       (o) =>
@@ -201,14 +201,17 @@ async function runDemoAgent(
         user.city.toLowerCase()
     );
     const prev = sameCityOrder ?? orders[0];
-    if (prev) {
-      const menu = await runTool("get_menu", { restaurant_id: prev.restaurantId });
-      if (menu.ok) {
-        const lastItems = prev.items.map((i) => `${i.dishName} x${i.quantity}`).join(", ");
-        return hinglish
-          ? `Aapka usual order (${lastItems}) ${prev.restaurantName} se tha. Menu ye raha, Add dabao.`
-          : `Your usual order (${lastItems}) was from ${prev.restaurantName}. Here is the menu — tap Add.`;
-      }
+    if (!prev) {
+      return hinglish
+        ? "Aapka koi pichla order nahi mila. Pehle kuch search karke order karein."
+        : "You have no previous orders yet. Ask me to find food nearby to place your first order.";
+    }
+    const menu = await runTool("get_menu", { restaurant_id: prev.restaurantId });
+    if (menu.ok) {
+      const lastItems = prev.items.map((i) => `${i.dishName} x${i.quantity}`).join(", ");
+      return hinglish
+        ? `Aapka usual order (${lastItems}) ${prev.restaurantName} se tha. Menu ye raha, Add dabao.`
+        : `Your previous order (${lastItems}) was from ${prev.restaurantName}. Here is the menu — tap Add.`;
     }
   }
 
@@ -313,18 +316,9 @@ async function runDemoAgent(
     }
 
     if (overallCheapest) {
-      emit({
-        type: "cards",
-        tool: "get_menu",
-        data: {
-          restaurant_id: overallCheapest.restaurant.id,
-          restaurant_name: overallCheapest.restaurant.name,
-          dishes: overallCheapest.closest,
-        },
-      });
       return hinglish
-        ? `${maxPrice} rupaye ke andar yahan kuch nahi hai, sabse sasti dish Rs ${overallCheapest.minPrice} ki hai (${overallCheapest.restaurant.name}). Niche 3 sabse sasti options hain — budget badhau?`
-        : `Nothing under Rs ${maxPrice} is available here; the cheapest dish is Rs ${overallCheapest.minPrice} at ${overallCheapest.restaurant.name}. Showing the 3 closest options below — should I increase the budget?`;
+        ? `Rs ${maxPrice} ke andar koi dish available nahi hai (sabse sasti dish Rs ${overallCheapest.minPrice} ki hai). Apna budget badhakar try karein.`
+        : `No dishes available within ₹${maxPrice}. Try increasing your budget.`;
     }
   }
 

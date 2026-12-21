@@ -158,3 +158,105 @@ export function getMenu(
 
   return { restaurant, travelMinutes, dishes };
 }
+
+export { isSupportedCity, SUPPORTED_CITIES } from "./cities.ts";
+
+export interface SearchDishesInput {
+  city?: string;
+  query?: string;
+  cuisine?: string;
+  restaurantId?: string;
+  maxPrice?: number;
+  vegType?: "veg" | "egg" | "nonveg";
+  jainFriendly?: boolean;
+  minRating?: number;
+  openOnly?: boolean;
+  maxSpiceLevel?: number;
+  excludeAllergens?: string[];
+  maxEtaMinutes?: number;
+}
+
+export interface DishSearchResult extends MenuDish {
+  restaurantName: string;
+  restaurantCuisine: string;
+  restaurantRating: number;
+  isOpen: boolean;
+}
+
+export function searchDishes(filters: SearchDishesInput = {}): DishSearchResult[] {
+  const restaurants = getAllRestaurants();
+  const restaurantMap = new Map(restaurants.map((r) => [r.id, r]));
+
+  const cityLower = filters.city?.trim().toLowerCase();
+  const queryLower = filters.query?.trim().toLowerCase();
+  const cuisineLower = filters.cuisine?.trim().toLowerCase();
+  const excluded = new Set(
+    (filters.excludeAllergens ?? []).map((a) => a.trim().toLowerCase()).filter(Boolean)
+  );
+
+  const raw: DishSearchResult[] = [];
+
+  for (const r of restaurants) {
+    if (filters.restaurantId && r.id !== filters.restaurantId) continue;
+    if (cityLower && r.city.toLowerCase() !== cityLower) continue;
+    if (filters.openOnly && !r.is_open) continue;
+    if (cuisineLower && !r.cuisine.toLowerCase().includes(cuisineLower)) continue;
+
+    const travelMinutes = estimateTravelMinutes(r);
+    const dishes = getDishesByRestaurant(r.id);
+
+    for (const d of dishes) {
+      if (filters.maxPrice !== undefined && d.price > filters.maxPrice) continue;
+      if (filters.vegType && d.veg_type !== filters.vegType) continue;
+      if (filters.jainFriendly && (!d.jain_friendly || d.veg_type !== "veg")) continue;
+      if (filters.minRating !== undefined && d.rating < filters.minRating) continue;
+      if (filters.maxSpiceLevel !== undefined && d.spice_level > filters.maxSpiceLevel) {
+        continue;
+      }
+      if (
+        excluded.size > 0 &&
+        d.allergens.some((a) => excluded.has(a.trim().toLowerCase()))
+      ) {
+        continue;
+      }
+      const eta = d.prep_minutes + travelMinutes;
+      if (filters.maxEtaMinutes !== undefined && eta > filters.maxEtaMinutes) {
+        continue;
+      }
+      if (queryLower) {
+        const hay = `${d.name} ${r.name} ${r.cuisine}`.toLowerCase();
+        if (!hay.includes(queryLower)) continue;
+      }
+
+      raw.push({
+        ...d,
+        deliveryEtaMinutes: eta,
+        restaurantName: r.name,
+        restaurantCuisine: r.cuisine,
+        restaurantRating: r.rating,
+        isOpen: r.is_open,
+      });
+    }
+  }
+
+  // Dedupe by (restaurant_id, dish name), keeping the cheapest variant.
+  const deduped = new Map<string, DishSearchResult>();
+  for (const item of raw) {
+    const key = `${item.restaurant_id}::${item.name.trim().toLowerCase()}`;
+    const existing = deduped.get(key);
+    if (!existing || item.price < existing.price) {
+      deduped.set(key, item);
+    }
+  }
+
+  const results = Array.from(deduped.values());
+  results.sort((a, b) => {
+    const rA = restaurantMap.get(a.restaurant_id);
+    const rB = restaurantMap.get(b.restaurant_id);
+    if (rA?.is_open !== rB?.is_open) return rA?.is_open ? -1 : 1;
+    if (filters.maxPrice !== undefined) return a.price - b.price;
+    return b.rating - a.rating;
+  });
+
+  return results;
+}

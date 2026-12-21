@@ -136,6 +136,16 @@ export async function getAuthenticatedUser(
   return user ? stripPasswordHash(user) : null;
 }
 
+export function isAdminUser(user: UserProfile | null): boolean {
+  if (!user) return false;
+  if (user.role === "admin") return true;
+  const adminEmails = (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return adminEmails.includes(user.email.toLowerCase());
+}
+
 function getAttemptsMap(): Map<string, number[]> {
   if (!globalForAuth.__twiggyLoginAttempts) {
     globalForAuth.__twiggyLoginAttempts = new Map();

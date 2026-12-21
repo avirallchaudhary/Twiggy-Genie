@@ -7,16 +7,11 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import Link from "next/link";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import type { Cart, Order, UserProfile } from "@/lib/types";
+import { AppHeader } from "./AppHeader";
 import { CartPanel } from "./CartPanel";
-import { CategoryRow } from "./CategoryRow";
-import { FeaturedSection } from "./FeaturedSection";
-import { HeaderBar } from "./HeaderBar";
-import { HeroSection } from "./HeroSection";
-import { MobileBottomNav } from "./MobileBottomNav";
-import { ProfileModal } from "./ProfileModal";
-import { PromoBanners } from "./PromoBanners";
 import {
   ResultCards,
   type DishCardItem,
@@ -41,13 +36,10 @@ interface ChatMessage {
   menuHeader?: MenuHeaderInfo;
 }
 
-interface FlyingDish {
+interface ChatThread {
   id: string;
-  name: string;
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
+  title: string;
+  messages: ChatMessage[];
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -75,6 +67,17 @@ interface SpeechRecognitionLike {
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
+const UNIVERSAL_PROMPTS = [
+  "Find something delicious for me.",
+  "Show me the best-rated food nearby.",
+  "Find vegetarian meals.",
+  "I want something spicy.",
+  "Find food within my budget.",
+  "Help me choose today's lunch.",
+  "Find Jain-friendly dishes.",
+  "Repeat my previous order.",
+];
+
 function getSpeechCtor(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
   const w = window as unknown as {
@@ -90,7 +93,7 @@ function TypingDots() {
       {[0, 1, 2].map((i) => (
         <motion.span
           key={i}
-          className="h-1.5 w-1.5 rounded-full bg-orange-500"
+          className="h-1.5 w-1.5 rounded-full bg-[#F26B21]"
           animate={{ y: [0, -4, 0] }}
           transition={{
             duration: 0.6,
@@ -104,52 +107,27 @@ function TypingDots() {
   );
 }
 
-function CheckDrawIcon({ ok }: { ok: boolean }) {
-  if (!ok) {
-    return (
-      <span className="inline-block h-2 w-2 rounded-full bg-red-500" />
-    );
-  }
-  return (
-    <svg viewBox="0 0 16 16" className="h-3 w-3 text-green-600" fill="none">
-      <motion.path
-        d="M3.5 8.5 6.5 11.5 12.5 4.5"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        initial={{ pathLength: 0 }}
-        animate={{ pathLength: 1 }}
-        transition={{ duration: 0.28, ease: "easeOut" }}
-      />
-    </svg>
-  );
-}
-
-export function GenieChat() {
+export function GenieWorkspace() {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [city, setCity] = useState("Bengaluru");
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [demoMode, setDemoMode] = useState(false);
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [threads, setThreads] = useState<ChatThread[]>([
+    { id: "t_1", title: "New conversation", messages: [] },
+  ]);
+  const [activeThreadId, setActiveThreadId] = useState("t_1");
+
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
 
   const [cart, setCart] = useState<Cart | null>(null);
   const [cartWarning, setCartWarning] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
-
-  const [profileOpen, setProfileOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
-  const [mobileTab, setMobileTab] = useState<"order" | "genie">("order");
-  const [featuredRestaurants, setFeaturedRestaurants] = useState<
-    RestaurantCardItem[]
-  >([]);
-  const [activeFilter, setActiveFilter] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(
     null
   );
-  const [flyingDish, setFlyingDish] = useState<FlyingDish | null>(null);
 
   const voiceSupported = useSyncExternalStore(
     () => () => {},
@@ -159,8 +137,11 @@ export function GenieChat() {
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const msgCounterRef = useRef(0);
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const latestReplyRef = useRef<HTMLDivElement | null>(null);
+
+  const activeThread =
+    threads.find((t) => t.id === activeThreadId) ?? threads[0];
+  const messages = activeThread?.messages ?? [];
 
   const showToast = useCallback((msg: string, isError = false) => {
     setToast({ msg, isError });
@@ -188,6 +169,7 @@ export function GenieChat() {
           const json = (await res.json()) as { user?: UserProfile };
           if (json.user) {
             setUser(json.user);
+            setCity(json.user.city);
             await refreshCart();
           }
         }
@@ -198,32 +180,29 @@ export function GenieChat() {
   }, [refreshCart]);
 
   useEffect(() => {
-    const city = user?.city ?? "Bengaluru";
-    fetch(`/api/restaurants?city=${encodeURIComponent(city)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json: { restaurants?: RestaurantCardItem[] } | null) => {
-        if (json?.restaurants) setFeaturedRestaurants(json.restaurants);
-      })
-      .catch(() => {});
-  }, [user?.city]);
-
-  useEffect(() => {
     latestReplyRef.current?.scrollIntoView({
       behavior: "smooth",
       block: "start",
     });
   }, [messages.length]);
 
-  const handleDemoLogin = async (): Promise<UserProfile | null> => {
-    const res = await fetch("/api/auth/demo", { method: "POST" });
-    const json = (await res.json()) as { user?: UserProfile };
-    if (res.ok && json.user) {
-      setUser(json.user);
-      await refreshCart();
-      showToast("Demo session started (veg, Bengaluru, Rs 500).");
-      return json.user;
-    }
-    return null;
+  const updateActiveMessages = (
+    updater: (prev: ChatMessage[]) => ChatMessage[]
+  ) => {
+    setThreads((prevThreads) =>
+      prevThreads.map((t) => {
+        if (t.id !== activeThreadId) return t;
+        const nextMsgs = updater(t.messages);
+        const firstUser = nextMsgs.find((m) => m.role === "user");
+        return {
+          ...t,
+          title: firstUser
+            ? firstUser.content.slice(0, 32)
+            : "New conversation",
+          messages: nextMsgs,
+        };
+      })
+    );
   };
 
   const speakIfVoice = (usedVoice: boolean, text: string) => {
@@ -238,16 +217,7 @@ export function GenieChat() {
 
   const sendMessage = async (text: string, usedVoice = false) => {
     const trimmed = text.trim();
-    if (!trimmed || sending) return;
-
-    let activeUser = user;
-    if (!activeUser) {
-      activeUser = await handleDemoLogin();
-      if (!activeUser) {
-        setProfileOpen(true);
-        return;
-      }
-    }
+    if (!trimmed || sending || !user) return;
 
     msgCounterRef.current += 1;
     const seq = msgCounterRef.current;
@@ -269,7 +239,7 @@ export function GenieChat() {
       content: m.content,
     }));
 
-    setMessages((prev) => [...prev, userMsg, assistantMsg]);
+    updateActiveMessages((prev) => [...prev, userMsg, assistantMsg]);
     setInput("");
     setSending(true);
 
@@ -321,7 +291,7 @@ export function GenieChat() {
           if (eventName === "mode" && payload.mode === "demo") {
             setDemoMode(true);
           } else if (eventName === "tool_result") {
-            setMessages((prev) =>
+            updateActiveMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
                   ? {
@@ -365,7 +335,8 @@ export function GenieChat() {
                         : undefined,
                   }
                 : undefined;
-            setMessages((prev) =>
+
+            updateActiveMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
                   ? {
@@ -379,7 +350,7 @@ export function GenieChat() {
             );
           } else if (eventName === "token" && payload.text) {
             fullReply += payload.text;
-            setMessages((prev) =>
+            updateActiveMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
                   ? { ...m, content: m.content + payload.text }
@@ -403,34 +374,7 @@ export function GenieChat() {
     }
   };
 
-  const triggerFlyToCart = (dishName: string, sourceRect?: DOMRect) => {
-    if (!sourceRect || typeof document === "undefined") return;
-    const desktopTarget = document
-      .getElementById("desktop-cart-target")
-      ?.getBoundingClientRect();
-    const mobileTarget = document
-      .getElementById("header-cart-badge")
-      ?.getBoundingClientRect();
-    const targetRect =
-      desktopTarget && desktopTarget.width > 0 ? desktopTarget : mobileTarget;
-    if (!targetRect) return;
-
-    const id = `fly_${Date.now()}`;
-    setFlyingDish({
-      id,
-      name: dishName,
-      startX: sourceRect.left + sourceRect.width / 2,
-      startY: sourceRect.top,
-      endX: targetRect.left + targetRect.width / 2,
-      endY: targetRect.top + targetRect.height / 2,
-    });
-    setTimeout(() => setFlyingDish(null), 360);
-  };
-
-  const handleAddDish = async (
-    dish: DishCardItem,
-    sourceRect?: DOMRect
-  ): Promise<boolean> => {
+  const handleAddDish = async (dish: DishCardItem): Promise<boolean> => {
     const res = await fetch("/api/cart", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -445,7 +389,6 @@ export function GenieChat() {
       showToast(json.error ?? "Could not add dish.", true);
       return false;
     }
-    triggerFlyToCart(dish.name, sourceRect);
     setCart(json.cart);
     setCartWarning(json.warning ?? null);
     showToast(`Added ${dish.name} to cart.`);
@@ -497,9 +440,7 @@ export function GenieChat() {
     rec.maxAlternatives = 1;
     rec.onresult = (event) => {
       const transcript = event.results[0]?.[0]?.transcript ?? "";
-      if (transcript) {
-        void sendMessage(transcript, true);
-      }
+      if (transcript) void sendMessage(transcript, true);
     };
     rec.onerror = () => setListening(false);
     rec.onend = () => setListening(false);
@@ -508,35 +449,40 @@ export function GenieChat() {
     rec.start();
   };
 
+  const startNewThread = () => {
+    const id = `t_${threads.length + 1}`;
+    setThreads((prev) => [
+      { id, title: "New conversation", messages: [] },
+      ...prev,
+    ]);
+    setActiveThreadId(id);
+  };
+
   const cartCount =
     cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
-  const cartTotal = cart?.subtotal ?? 0;
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex h-screen flex-col overflow-hidden bg-[#fcfaf7] text-stone-900">
-        <HeaderBar
+      <div className="flex h-screen flex-col overflow-hidden bg-[#FAF7F2] text-[#202020]">
+        <AppHeader
           user={user}
+          city={city}
           cartCount={cartCount}
-          cartTotal={cartTotal}
-          demoMode={demoMode}
-          onOpenProfile={() => setProfileOpen(true)}
-          onOpenCart={() => setMobileCartOpen(true)}
-          onFocusChat={() => inputRef.current?.focus()}
-          onHeaderSearch={(q) => void sendMessage(q)}
+          cartTotal={cart?.subtotal ?? 0}
+          onCityChange={(newCity, updatedUser) => {
+            setCity(newCity);
+            if (updatedUser) setUser(updatedUser);
+          }}
         />
 
         <AnimatePresence>
           {toast && (
             <motion.div
-              initial={{ opacity: 0, y: -14, scale: 0.92 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.95 }}
-              transition={{ type: "spring", stiffness: 420, damping: 22 }}
-              className={`fixed top-16 right-4 z-50 max-w-sm rounded-lg border px-4 py-2.5 text-xs font-medium shadow-lg ${
-                toast.isError
-                  ? "border-red-300 bg-red-600 text-white"
-                  : "border-zinc-700 bg-[#131921] text-white"
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className={`fixed top-20 right-4 z-50 max-w-sm rounded-xl px-4 py-2.5 text-xs font-medium text-white shadow-lg ${
+                toast.isError ? "bg-[#D64545]" : "bg-[#202020]"
               }`}
             >
               {toast.msg}
@@ -544,95 +490,99 @@ export function GenieChat() {
           )}
         </AnimatePresence>
 
-        {flyingDish && (
-          <motion.div
-            key={flyingDish.id}
-            initial={{
-              x: flyingDish.startX,
-              y: flyingDish.startY,
-              scale: 1,
-              opacity: 0.95,
-            }}
-            animate={{
-              x: flyingDish.endX,
-              y: [flyingDish.startY, Math.min(flyingDish.startY, flyingDish.endY) - 48, flyingDish.endY],
-              scale: 0.35,
-              opacity: 0.2,
-            }}
-            transition={{ duration: 0.34, ease: "easeOut" }}
-            className="pointer-events-none fixed top-0 left-0 z-50 -translate-x-1/2 -translate-y-1/2 rounded-full bg-orange-500 px-3 py-1 text-xs font-bold text-white shadow-md"
-          >
-            {flyingDish.name}
-          </motion.div>
-        )}
-
         {demoMode && (
-          <div className="shrink-0 border-b border-zinc-200 bg-zinc-100 px-4 py-1 text-center text-xs text-zinc-700">
-            Demo mode: basic commands work. Add a Gemini key for full chat.
+          <div className="shrink-0 border-b border-stone-200 bg-white px-4 py-1 text-center text-xs text-[#747474]">
+            Basic assistant mode active. Add a Gemini key for full natural
+            conversation.
           </div>
         )}
 
-        <HeroSection onSelectPrompt={(p) => void sendMessage(p)} />
-        <PromoBanners />
-        <CategoryRow
-          activeFilter={activeFilter}
-          onSelectCategory={(q) => void sendMessage(q)}
-          onToggleFilter={(id, q) => {
-            setActiveFilter((prev) => (prev === id ? null : id));
-            void sendMessage(q);
-          }}
-        />
+        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-4 overflow-hidden p-3 sm:p-4">
+          <aside className="hidden w-60 shrink-0 flex-col rounded-xl border border-stone-200 bg-white p-3 shadow-2xs xl:flex">
+            <button
+              type="button"
+              onClick={startNewThread}
+              className="min-h-[42px] w-full rounded-xl bg-[#202020] px-3 text-xs font-bold text-white hover:bg-stone-800"
+            >
+              + New conversation
+            </button>
 
-        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-4 overflow-hidden bg-[#f6f3ee] p-3 pb-16 sm:p-4 lg:pb-4">
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col justify-between overflow-hidden rounded-xl border border-stone-200 bg-white shadow-xs">
+            <p className="mt-4 px-1 text-[11px] font-bold uppercase tracking-wider text-[#747474]">
+              Conversations
+            </p>
+            <div className="mt-2 flex-1 space-y-1 overflow-y-auto">
+              {threads.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveThreadId(t.id)}
+                  className={`w-full truncate rounded-lg px-2.5 py-2 text-left text-xs font-medium ${
+                    t.id === activeThreadId
+                      ? "bg-orange-50 font-semibold text-[#F26B21]"
+                      : "text-[#202020] hover:bg-[#FAF7F2]"
+                  }`}
+                >
+                  {t.title}
+                </button>
+              ))}
+            </div>
+
+            {user && (
+              <div className="mt-3 rounded-lg bg-[#FAF7F2] p-2.5 text-[11px] text-[#747474]">
+                <p className="font-semibold text-[#202020]">Active profile</p>
+                <p className="mt-0.5">
+                  {user.city} · {user.diet} · ₹{user.budget}
+                </p>
+              </div>
+            )}
+          </aside>
+
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-stone-200 bg-white shadow-2xs">
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
-              {messages.length === 0 && (
-                <FeaturedSection
-                  city={user?.city ?? "Bengaluru"}
-                  restaurants={featuredRestaurants}
-                  onSelectRestaurant={(r) => {
-                    setMobileTab("genie");
-                    void sendMessage(`Show menu for ${r.name} (${r.id})`);
-                  }}
-                  onSelectCollection={(q) => {
-                    setMobileTab("genie");
-                    void sendMessage(q);
-                  }}
-                />
-              )}
-              {!loadingAuth && !user && (
-                <div className="mx-auto my-4 max-w-md rounded-lg border border-zinc-200 bg-zinc-50 p-5 text-center">
-                  <h2 className="text-base font-bold text-zinc-900">
-                    Start ordering with Genie
-                  </h2>
-                  <p className="mt-1 text-xs text-zinc-600">
-                    Try a 1-click guest session or sign in to save your diet and
-                    allergens.
+              {!loadingAuth && !user ? (
+                <div className="mx-auto my-8 max-w-md rounded-2xl border border-stone-200 bg-[#FAF7F2] p-6 text-center">
+                  <h1 className="text-lg font-bold text-[#202020]">
+                    Sign in to chat with Genie
+                  </h1>
+                  <p className="mt-1.5 text-xs text-[#747474]">
+                    Genie uses your saved city, dietary rules, and allergen list
+                    to keep every order safe.
                   </p>
-                  <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.97 }}
-                      onClick={() => void handleDemoLogin()}
-                      className="min-h-[44px] flex-1 rounded-md bg-orange-500 px-4 text-sm font-semibold text-white hover:bg-orange-600"
-                    >
-                      Try Demo (1-click)
-                    </motion.button>
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.97 }}
-                      onClick={() => setProfileOpen(true)}
-                      className="min-h-[44px] flex-1 rounded-md border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-800 hover:bg-zinc-100"
-                    >
-                      Log in / Sign up
-                    </motion.button>
+                  <Link
+                    href="/account?next=/genie"
+                    className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#F26B21] px-5 text-sm font-bold text-white hover:bg-[#dc5b16]"
+                  >
+                    Sign in or Create Account
+                  </Link>
+                </div>
+              ) : messages.length === 0 ? (
+                <div className="mx-auto max-w-2xl py-4">
+                  <h1 className="text-xl font-bold text-[#202020]">
+                    Try asking Genie
+                  </h1>
+                  <p className="mt-1 text-xs text-[#747474]">
+                    Ordering for {user?.city ?? city} · {user?.diet ?? "veg"}{" "}
+                    diet
+                  </p>
+
+                  <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {UNIVERSAL_PROMPTS.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => void sendMessage(prompt)}
+                        className="min-h-[44px] rounded-xl border border-stone-200 bg-[#FAF7F2] px-3.5 py-2.5 text-left text-xs font-medium text-[#202020] transition-colors hover:border-[#F26B21] hover:bg-orange-50/40"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
                   </div>
                 </div>
-              )}
+              ) : null}
 
-              {messages.map((msg, msgIdx) => {
+              {messages.map((msg, idx) => {
                 const isLastAssistant =
-                  msg.role === "assistant" && msgIdx === messages.length - 1;
+                  msg.role === "assistant" && idx === messages.length - 1;
                 const isLastThinking =
                   isLastAssistant && sending && !msg.content;
 
@@ -640,18 +590,18 @@ export function GenieChat() {
                   <motion.div
                     key={msg.id}
                     ref={isLastAssistant ? latestReplyRef : undefined}
-                    initial={{ opacity: 0, y: 8 }}
+                    initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ type: "spring", stiffness: 380, damping: 28 }}
+                    transition={{ duration: 0.2, ease: "easeOut" }}
                     className={`flex flex-col ${
                       msg.role === "user" ? "items-end" : "items-start"
                     }`}
                   >
                     <div
-                      className={`max-w-[90%] rounded-lg px-3.5 py-2.5 text-sm sm:max-w-[80%] ${
+                      className={`max-w-[90%] rounded-2xl px-4 py-2.5 text-sm sm:max-w-[80%] ${
                         msg.role === "user"
-                          ? "bg-[#131921] text-white"
-                          : "border border-zinc-200 bg-zinc-50 text-zinc-900"
+                          ? "bg-[#202020] text-white"
+                          : "border border-stone-200 bg-[#FAF7F2] text-[#202020]"
                       }`}
                     >
                       {msg.content ? (
@@ -665,25 +615,17 @@ export function GenieChat() {
 
                     {msg.traces && msg.traces.length > 0 && (
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {msg.traces.map((t, idx) => (
-                          <motion.span
-                            key={`${msg.id}-t-${idx}`}
-                            initial={{ opacity: 0, y: 4 }}
-                            animate={
+                        {msg.traces.map((t, tIdx) => (
+                          <span
+                            key={`${msg.id}-t-${tIdx}`}
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
                               t.ok
-                                ? { opacity: 1, y: 0 }
-                                : { opacity: 1, y: 0, x: [0, -3, 3, 0] }
-                            }
-                            transition={{ duration: 0.25, ease: "easeOut" }}
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                              t.ok
-                                ? "border border-zinc-200 bg-white text-zinc-600"
-                                : "border border-red-200 bg-red-50 text-red-700"
+                                ? "border border-stone-200 bg-white text-[#747474]"
+                                : "border border-red-200 bg-red-50 text-[#D64545]"
                             }`}
                           >
-                            <CheckDrawIcon ok={t.ok} />
-                            <span>{t.summary}</span>
-                          </motion.span>
+                            {t.summary}
+                          </span>
                         ))}
                       </div>
                     )}
@@ -720,57 +662,43 @@ export function GenieChat() {
                 e.preventDefault();
                 void sendMessage(input);
               }}
-              className="sticky bottom-0 flex items-center gap-2 border-t border-zinc-200 bg-white p-3"
+              className="flex shrink-0 items-center gap-2 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
             >
               <input
-                ref={inputRef}
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Type in English or Hinglish..."
-                disabled={sending}
-                className="min-h-[44px] flex-1 rounded-md border border-zinc-300 px-3 text-sm text-zinc-900 transition-shadow placeholder:text-zinc-400 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 focus:outline-none disabled:bg-zinc-50"
+                placeholder={
+                  user
+                    ? "Ask Genie in English or Hinglish..."
+                    : "Sign in to chat with Genie..."
+                }
+                disabled={!user || sending}
+                className="min-h-[44px] flex-1 rounded-xl border border-stone-300 bg-[#FAF7F2] px-3.5 text-sm text-[#202020] placeholder:text-[#747474] focus:border-[#F26B21] focus:bg-white focus:outline-none disabled:opacity-60"
               />
 
-              {voiceSupported && (
-                <motion.button
+              {voiceSupported && user && (
+                <button
                   type="button"
-                  whileTap={{ scale: 0.97 }}
-                  animate={listening ? { scale: [1, 1.06, 1] } : { scale: 1 }}
-                  transition={
-                    listening
-                      ? { duration: 1, repeat: Infinity, ease: "easeInOut" }
-                      : { duration: 0.14 }
-                  }
                   onClick={handleMicClick}
                   aria-label={listening ? "Stop voice input" : "Start voice input"}
-                  className={`min-h-[44px] min-w-[44px] rounded-md border px-3 text-xs font-semibold ${
+                  className={`min-h-[44px] rounded-xl border px-3 text-xs font-semibold ${
                     listening
-                      ? "border-red-500 bg-red-50 text-red-600"
-                      : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
+                      ? "border-[#D64545] bg-red-50 text-[#D64545]"
+                      : "border-stone-300 bg-white text-[#202020]"
                   }`}
                 >
                   {listening ? "Stop" : "Mic"}
-                </motion.button>
+                </button>
               )}
 
-              <motion.button
+              <button
                 type="submit"
-                disabled={sending || !input.trim()}
-                whileTap={{ scale: 0.97 }}
-                className="flex min-h-[44px] min-w-[72px] items-center justify-center rounded-md bg-orange-500 px-4 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50"
+                disabled={!user || sending || !input.trim()}
+                className="min-h-[44px] rounded-xl bg-[#F26B21] px-4 text-sm font-bold text-white hover:bg-[#dc5b16] disabled:opacity-50"
               >
-                {sending ? (
-                  <motion.span
-                    aria-label="Sending"
-                    className="h-4 w-4 rounded-full border-2 border-white border-t-transparent"
-                    animate={{ rotate: 360 }}
-                    transition={{ duration: 0.7, repeat: Infinity, ease: "linear" }}
-                  />
-                ) : (
-                  "Send"
-                )}
-              </motion.button>
+                {sending ? "..." : "Send"}
+              </button>
             </form>
           </main>
 
@@ -790,48 +718,6 @@ export function GenieChat() {
             onToast={showToast}
           />
         </div>
-
-        {cartCount > 0 && !mobileCartOpen && (
-          <div className="fixed inset-x-0 bottom-[52px] z-20 border-t border-zinc-200 bg-white px-4 py-2 shadow-md lg:hidden">
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.98 }}
-              onClick={() => setMobileCartOpen(true)}
-              className="flex min-h-[44px] w-full items-center justify-between rounded-xl bg-orange-500 px-4 text-sm font-bold text-white shadow-xs"
-            >
-              <span>
-                {cartCount} {cartCount === 1 ? "item" : "items"} · Rs {cartTotal}
-              </span>
-              <span>View cart ›</span>
-            </motion.button>
-          </div>
-        )}
-
-        <MobileBottomNav
-          activeTab={mobileTab}
-          cartCount={cartCount}
-          onSelectTab={(tab) => {
-            setMobileTab(tab);
-            if (tab === "genie") {
-              inputRef.current?.focus();
-            }
-          }}
-          onOpenCart={() => setMobileCartOpen(true)}
-        />
-
-        {profileOpen && (
-          <ProfileModal
-            user={user}
-            onClose={() => setProfileOpen(false)}
-            onUserUpdated={(updated) => {
-              setUser(updated);
-              void refreshCart();
-            }}
-            onDemoLogin={async () => {
-              await handleDemoLogin();
-            }}
-          />
-        )}
       </div>
     </MotionConfig>
   );
