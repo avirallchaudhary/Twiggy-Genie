@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { hashPassword, signToken, stripPasswordHash } from "@/lib/auth";
+import { hashPassword, stripPasswordHash } from "@/lib/auth";
+import { getCanonicalAppOrigin, sendVerificationEmail } from "@/lib/email";
+import { consumeRateLimit, getClientIp } from "@/lib/rate-limit";
 import { createUser, findUserByEmail } from "@/lib/store";
 
 const signupSchema = z.object({
@@ -19,6 +21,20 @@ const signupSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const ip = getClientIp(request);
+  const limit = await consumeRateLimit(`signup:ip:${ip}`, 10, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many signup attempts. Try again in ${limit.retryAfterSeconds} seconds.`,
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSeconds) },
+      }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -37,11 +53,22 @@ export async function POST(request: Request) {
   const data = parsed.data;
   const existing = await findUserByEmail(data.email);
   if (existing) {
+    // Return a generic response so callers cannot enumerate registered emails.
     return NextResponse.json(
-      { error: "An account with this email already exists." },
-      { status: 409 }
+      {
+        requiresVerification: true,
+        emailSent: true,
+        message:
+          "If your email is eligible, check your inbox for the verification link before signing in.",
+      },
+      { status: 201 }
     );
   }
+
+  const verificationToken = crypto.randomBytes(32).toString("hex");
+  const verificationExpiresAt = new Date(
+    Date.now() + 24 * 60 * 60 * 1000
+  ).toISOString();
 
   const passwordHash = await hashPassword(data.password);
   const created = await createUser({
@@ -54,20 +81,25 @@ export async function POST(request: Request) {
     diet: data.diet,
     allergens: data.allergens.map((a) => a.toLowerCase()),
     budget: data.budget,
+    emailVerified: false,
+    verificationToken,
+    verificationExpiresAt,
     createdAt: new Date().toISOString(),
   });
 
-  const token = signToken(created.id);
-  const response = NextResponse.json(
-    { user: stripPasswordHash(created), token },
+  const origin = getCanonicalAppOrigin(request.url);
+  const verifyUrl = `${origin}/verify-email?token=${verificationToken}`;
+  const mailResult = await sendVerificationEmail(created.email, verifyUrl);
+
+  return NextResponse.json(
+    {
+      user: stripPasswordHash(created),
+      requiresVerification: true,
+      emailSent: mailResult.sent,
+      message: mailResult.sent
+        ? "Account created. Check your email for the verification link before signing in."
+        : "Account created, but no email provider is configured (RESEND_API_KEY / EMAIL_FROM). Email verification cannot be sent without configuring an email provider.",
+    },
     { status: 201 }
   );
-  response.cookies.set("twiggy_session", token, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    secure: process.env.NODE_ENV === "production",
-    maxAge: 7 * 24 * 60 * 60,
-  });
-  return response;
 }

@@ -1,27 +1,21 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { signToken, stripPasswordHash, verifyPassword } from "@/lib/auth";
 import {
-  checkLoginRateLimit,
-  clearLoginAttempts,
-  recordFailedLogin,
-  signToken,
-  stripPasswordHash,
-  verifyPassword,
-} from "@/lib/auth";
+  checkRateLimitStatus,
+  clearRateLimitKey,
+  consumeRateLimit,
+  getClientIp,
+} from "@/lib/rate-limit";
 import { findUserByEmail } from "@/lib/store";
+
+const LOGIN_MAX_ATTEMPTS = 5;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
 const loginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address."),
   password: z.string().min(1, "Password is required."),
 });
-
-function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0]?.trim() || "unknown";
-  }
-  return request.headers.get("x-real-ip") ?? "unknown";
-}
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -40,20 +34,23 @@ export async function POST(request: Request) {
   }
 
   const email = parsed.data.email.toLowerCase();
-  const rateKey = `${email}|${getClientIp(request)}`;
-  const limit = checkLoginRateLimit(rateKey);
+  const rateKey = `login:${email}|${getClientIp(request)}`;
+  const limit = await checkRateLimitStatus(rateKey, LOGIN_MAX_ATTEMPTS);
   if (!limit.allowed) {
     return NextResponse.json(
       {
         error: `Too many login attempts. Try again in ${limit.retryAfterSeconds} seconds.`,
       },
-      { status: 429 }
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSeconds) },
+      }
     );
   }
 
   const user = await findUserByEmail(email);
   if (!user) {
-    recordFailedLogin(rateKey);
+    await consumeRateLimit(rateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
     return NextResponse.json(
       { error: "Invalid email or password." },
       { status: 401 }
@@ -62,14 +59,21 @@ export async function POST(request: Request) {
 
   const valid = await verifyPassword(parsed.data.password, user.passwordHash);
   if (!valid) {
-    recordFailedLogin(rateKey);
+    await consumeRateLimit(rateKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
     return NextResponse.json(
       { error: "Invalid email or password." },
       { status: 401 }
     );
   }
 
-  clearLoginAttempts(rateKey);
+  if (user.emailVerified === false) {
+    return NextResponse.json(
+      { error: "Please verify your email address before signing in." },
+      { status: 403 }
+    );
+  }
+
+  await clearRateLimitKey(rateKey);
   const token = signToken(user.id);
   const response = NextResponse.json({
     user: stripPasswordHash(user),

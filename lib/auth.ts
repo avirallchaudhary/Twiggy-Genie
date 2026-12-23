@@ -47,8 +47,15 @@ export async function verifyPassword(
 }
 
 export function stripPasswordHash(user: UserRecord): UserProfile {
-  const { passwordHash: _, ...profile } = user;
+  const {
+    passwordHash: _,
+    verificationToken: __,
+    verificationExpiresAt: ___,
+    ...profile
+  } = user;
   void _;
+  void __;
+  void ___;
   return profile;
 }
 

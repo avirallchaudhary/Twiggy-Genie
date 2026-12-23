@@ -60,3 +60,30 @@ describe("search, budget, and role access", () => {
     assert.equal(isAdminUser(admin), true);
   });
 });
+
+describe("Batch 2B search ranking and total counts", () => {
+  it("prioritizes direct dish-name matches ahead of restaurant-only matches", () => {
+    const dishes = searchDishes({ city: "Bengaluru", query: "dosa" });
+    assert.ok(dishes.length > 0);
+    assert.equal(dishes[0]?.matchReason, "dish");
+    assert.ok(dishes[0]?.name.toLowerCase().includes("dosa"));
+
+    const allBengaluruDishes = searchDishes({ city: "Bengaluru" });
+    assert.ok(allBengaluruDishes.length > 40, "Expected total Bengaluru dishes > 40 slice");
+  });
+
+  it("preserves restaurant-name discovery and combined filter enforcement", () => {
+    const restMatches = searchDishes({
+      city: "Bengaluru",
+      query: "Chaat Hub",
+      vegType: "veg",
+      maxPrice: 300,
+    });
+    assert.ok(restMatches.length > 0);
+    for (const d of restMatches) {
+      assert.equal(d.veg_type, "veg");
+      assert.ok(d.price <= 300);
+      assert.ok(d.restaurantName.toLowerCase().includes("chaat hub"));
+    }
+  });
+});

@@ -181,6 +181,7 @@ export interface DishSearchResult extends MenuDish {
   restaurantCuisine: string;
   restaurantRating: number;
   isOpen: boolean;
+  matchReason?: "dish" | "restaurant";
 }
 
 export function searchDishes(filters: SearchDishesInput = {}): DishSearchResult[] {
@@ -223,9 +224,12 @@ export function searchDishes(filters: SearchDishesInput = {}): DishSearchResult[
       if (filters.maxEtaMinutes !== undefined && eta > filters.maxEtaMinutes) {
         continue;
       }
+      let matchReason: "dish" | "restaurant" | undefined;
       if (queryLower) {
-        const hay = `${d.name} ${r.name} ${r.cuisine}`.toLowerCase();
-        if (!hay.includes(queryLower)) continue;
+        const dishMatch = d.name.toLowerCase().includes(queryLower);
+        const restMatch = `${r.name} ${r.cuisine}`.toLowerCase().includes(queryLower);
+        if (!dishMatch && !restMatch) continue;
+        matchReason = dishMatch ? "dish" : "restaurant";
       }
 
       raw.push({
@@ -235,25 +239,26 @@ export function searchDishes(filters: SearchDishesInput = {}): DishSearchResult[
         restaurantCuisine: r.cuisine,
         restaurantRating: r.rating,
         isOpen: r.is_open,
+        matchReason,
       });
     }
   }
 
-  // Dedupe by (restaurant_id, dish name), keeping the cheapest variant.
-  const deduped = new Map<string, DishSearchResult>();
+  // Dedupe by stable dish.id so legitimate size/price variants with distinct IDs are preserved.
+  const seenIds = new Set<string>();
+  const results: DishSearchResult[] = [];
   for (const item of raw) {
-    const key = `${item.restaurant_id}::${item.name.trim().toLowerCase()}`;
-    const existing = deduped.get(key);
-    if (!existing || item.price < existing.price) {
-      deduped.set(key, item);
-    }
+    if (seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+    results.push(item);
   }
-
-  const results = Array.from(deduped.values());
   results.sort((a, b) => {
     const rA = restaurantMap.get(a.restaurant_id);
     const rB = restaurantMap.get(b.restaurant_id);
     if (rA?.is_open !== rB?.is_open) return rA?.is_open ? -1 : 1;
+    if (a.matchReason !== b.matchReason) {
+      return a.matchReason === "dish" ? -1 : 1;
+    }
     if (filters.maxPrice !== undefined) return a.price - b.price;
     return b.rating - a.rating;
   });

@@ -1,104 +1,245 @@
 # Twiggy Genie
 
-Twiggy Genie is a food-ordering web app, commerce backend, and remote MCP server in one Next.js project.
-Users can browse restaurants, filter menus, manage a cart, and place or track orders through a streaming chat UI (with English, Hinglish, and browser voice support) or via `/mcp`.
-All diet, allergen, budget, prompt-injection, and order-confirmation rules are enforced in TypeScript code on the server.
+**AI-Powered Conversational Food Ordering Platform**
 
-**Live URL:** `<add-vercel-url-after-deploy>`
+*Discover food. Talk naturally. Order intelligently.*
 
-## Run Locally
+---
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-2. Copy `.env.example` to `.env.local` and fill in your values (optional for local demo mode):
-   ```bash
-   cp .env.example .env.local
-   ```
-   Variables:
-   - `DATABASE_URL` — Neon Postgres connection string (if omitted, uses in-memory fallback)
-   - `GEMINI_API_KEY` — Gemini API key (if omitted, uses local rule-based demo mode)
-   - `AUTH_SECRET` — random string for signing session/bearer tokens
-3. If using Neon Postgres, run [db/schema.sql](db/schema.sql) once in the Neon SQL Editor.
-4. Start the dev server:
-   ```bash
-   npm run dev
-   ```
-   Open `http://localhost:3000`.
+## Overview
 
-## Test Logins & Eval Token
+Traditional food ordering platforms require users to manually search restaurants, browse menus, apply filters, compare prices, and manage carts across multiple screens.
 
-- **In the browser:** Click **Try Demo (1-click)** on the home page to start a guest session (`veg`, `Bengaluru`, budget `Rs 500`), or sign up / log in with email and password.
-- **For MCP clients / automated tests:** Request a bearer token for any profile:
-  ```bash
-  curl -X POST http://localhost:3000/api/eval/token \
-    -H "Content-Type: application/json" \
-    -d '{"diet":"jain","allergens":["dairy"],"city":"Delhi","budget":500}'
-  ```
-  Returns `{"token": "..."}`.
+**Twiggy Genie** adds a conversational discovery and ordering layer powered by **Google Gemini** and the **Model Context Protocol (MCP)** alongside a full e-commerce storefront. Users can browse restaurants and dishes normally or ask Genie in plain English or Hinglish to search, check dietary and allergen rules, manage their cart, preview bills, and place or track orders.
 
-## MCP Tools (`/mcp`)
+All safety rules (allergens, diet preferences, budget limits, prompt-injection filtering, and order confirmation checks) are enforced deterministically in TypeScript on the server rather than relying solely on LLM prompts.
 
-The remote MCP server runs at `/mcp` over stateless Streamable HTTP and requires `Authorization: Bearer <token>`.
+---
 
-| Tool | Description |
+## Competition Context
+
+Twiggy Genie was built for an AI/food-tech engineering challenge focused on:
+
+- Restaurant and dish discovery with multi-filter search
+- Conversational AI ordering with visible tool execution
+- Remote MCP server integration with user-scoped tools
+- Transaction-safe cart and order lifecycle management
+- Deterministic dietary and allergen safety guardrails
+- Automated evaluation and regression testing
+
+---
+
+## Development Journey
+
+1. **Problem & Domain Modeling** — Defined shared TypeScript types for user profiles (diet, allergens, city, budget), restaurants, dishes, carts, confirmations, and orders.
+2. **Customer Storefront** — Built the Next.js App Router storefront (`/`, `/search`, `/genie`, `/cart`, `/checkout`, `/orders`, `/account`, `/verify-email`) with Tailwind CSS and Motion animations.
+3. **Discovery & Relevance** — Implemented restaurant/dish search with city scoping, cuisine/diet/allergen/budget filters, and ranking that prioritizes direct dish matches over restaurant-only matches.
+4. **PostgreSQL Persistence** — Built a `pg` database layer compatible with Supabase PostgreSQL (`db/schema.sql`) with strict TLS verification (`PG_CA_CERT`) and parameterized queries.
+5. **Authentication & Verification** — Implemented `bcryptjs` password hashing, HMAC-SHA256 signed sessions, email verification tokens via Resend, and PostgreSQL-backed rate limiting.
+6. **Gemini Tool Calling** — Built a hand-written multi-round tool-calling loop (`lib/agent.ts`) using Google Gemini (`gemini-2.5-flash`) with request timeouts and a local guided fallback when `GEMINI_API_KEY` is absent.
+7. **Remote MCP Server** — Added a stateless Streamable HTTP MCP server at `/mcp` using `@modelcontextprotocol/sdk` with Bearer authentication and 8 user-scoped tools.
+8. **Transaction-Safe Checkout** — Implemented `preview_order` (10-minute SHA-256 cart-bound confirmation) and atomic `place_order` consumption with explicit re-confirmation above Rs 2,000.
+9. **Deterministic Guardrails** — Enforced allergen exclusion, diet rules (`veg`, `jain`, `eggetarian`, `nonveg`), closed-restaurant blocks, single-restaurant cart rules, and prompt-injection stripping in code.
+10. **Automated Evals & Regression** — Added unit tests (`node --test`), an MCP integration suite, a 40-intent evaluation harness, and Playwright end-to-end/responsive QA scripts.
+11. **Iterative UX & Search Fixes** — Refined dish-first food image mapping, curated collections, safe Markdown rendering in chat, cart quantity caps, and responsive layouts across mobile, tablet, and desktop.
+12. **Security & QA Audit** — Hardened open-redirect validation, production CSP headers, evaluation/demo endpoint guards, and verified zero secret exposure prior to publishing.
+
+---
+
+## Architecture
+
+- **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Motion
+- **Backend:** Next.js Route Handlers & Node.js
+- **Database:** Supabase PostgreSQL (`pg`)
+- **AI:** Google Gemini API (`gemini-2.5-flash`) with multi-round tool calling & guided fallback
+- **Agent Integration:** `@modelcontextprotocol/sdk` (stateless Streamable HTTP at `/mcp`)
+- **Authentication:** HMAC-SHA256 signed cookies/bearer tokens, `bcryptjs`, Resend email verification
+- **Testing:** Node.js built-in test runner (`node --test`), Playwright, ESLint, TypeScript, custom MCP & eval scripts
+
+```mermaid
+flowchart LR
+  User["User (Browser)"] --> Frontend["Next.js App Router UI"]
+  Frontend --> ChatAPI["Genie API (/api/chat SSE)"]
+  Frontend --> RestAPI["Commerce APIs (/api/search, /cart, /orders)"]
+  ChatAPI --> Agent["Agent Loop (lib/agent.ts)"]
+  Agent --> Gemini["Google Gemini API"]
+  Agent --> Core["Shared Core Library (lib/search, cart, orders, guardrails)"]
+  RestAPI --> Core
+
+  MCPClient["External MCP Client"] --> MCP["Remote MCP Server (/mcp)"]
+  MCP --> MCPTools["8 User-Scoped MCP Tools"]
+  MCPTools --> Core
+
+  Core --> DB["Supabase PostgreSQL (pg)"]
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for data models, order confirmation flow, and design trade-offs.
+
+---
+
+## Eight MCP Tools (`/mcp`)
+
+The remote MCP server runs over stateless Streamable HTTP and requires `Authorization: Bearer <token>`.
+
+| Tool | Purpose |
 | --- | --- |
 | `search_restaurants` | Filter restaurants by city, cuisine, veg availability, price band, rating, open status, or query; strips prompt injections from descriptions. |
-| `get_menu` | List a restaurant's deduped menu with delivery ETA and `not_orderable` + reason flags for the user's diet/allergens. |
-| `add_to_cart` | Add a dish to the user's cart; enforces diet, allergen, closed-restaurant, and single-restaurant rules. |
-| `view_cart` | Show itemised cart items, total, and any budget warning. |
-| `preview_order` | Return an itemised bill, ETA, and a 10-minute `confirmation_id` bound to a hash of the cart. |
-| `place_order` | Place an order using a valid, unexpired `confirmation_id` (requires explicit re-confirmation above Rs 2,000). |
-| `track_order` | Return the order's current simulated status (`PLACED` -> `DELIVERED`) and remaining ETA. |
+| `get_menu` | Return deduplicated restaurant dishes with ETA and `not_orderable` flags + plain reasons for the user's diet/allergens. |
+| `add_to_cart` | Add a dish to the user's cart after enforcing diet, allergen, quantity cap (1–50), closed-restaurant, and single-restaurant rules. |
+| `view_cart` | Return itemised cart contents, subtotal, and budget warnings. |
+| `preview_order` | Generate a 10-minute `confirmation_id` bound to a SHA-256 hash of the exact cart contents and itemised bill. |
+| `place_order` | Atomically place an order using a valid, unexpired `confirmation_id` (requires explicit `reconfirm_over_limit` above Rs 2,000). |
+| `track_order` | Return the order's current simulated lifecycle status (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`) and ETA. |
 | `cancel_order` | Cancel an order only while in `PLACED` or `ACCEPTED` status. |
 
-### Connecting an MCP Client
+---
 
-Point any Streamable HTTP MCP client to `https://<your-domain>/mcp` (or `http://localhost:3000/mcp`) with header:
-```http
-Authorization: Bearer <token-from-eval-or-login>
-```
+## Feature Highlights
 
-## Feature Status
+- **Conversational Discovery & Ordering:** Natural-language English and Hinglish chat with live SSE token streaming and visible tool-call traces.
+- **Multi-Filter Search & Relevance:** Search across restaurants and dishes with veg/Jain, allergen exclusion, cuisine, rating, spice, ETA, and price filters; direct dish matches rank ahead of restaurant-only matches.
+- **Curated Collections:** Structured discovery presets (`Best biryani near you`, `Light and healthy`, `Sweet tooth`) synced with URL query state.
+- **Cart & Order Lifecycle:** Single-restaurant cart enforcement, quantity limits, preview-before-place confirmation, live status tracking, and stage-gated cancellation.
+- **User Profiles & Dietary Safety:** Persistent diet preferences (`veg`, `jain`, `eggetarian`, `nonveg`), allergen exclusions, city, and budget cap.
+- **Responsive UI:** Verified across `390×844`, `768×1024`, and `1440×900` viewports.
 
-| ID | Feature | Status | Notes |
-| --- | --- | --- | --- |
-| M1 | Auth + profile (bcrypt, signed token, rate limit, `/api/eval/token`) | Done | 5 failed logins / 15 min rate limit |
-| M2 | Search restaurants + get menu + ETA calculation | Done | Matches cuisine and dish names; dedupes menu |
-| M3 | Guardrails in code (allergens, diet, budget, prompt injection) | Done | Tested in `tests/guardrails.test.ts` |
-| M4 | Single-restaurant cart + `preview_order` + `place_order` confirmation | Done | 10-min expiry + cart SHA-256 hash + >Rs 2,000 reconfirm |
-| M5 | Order lifecycle simulator (`track_order`, `cancel_order`) | Done | Elapsed-time status transitions |
-| M6 | Remote `/mcp` server (stateless Streamable HTTP, 8 tools) | Done | Verified with `scripts/test-mcp.ts` |
-| G1 | Streaming Genie chat (`POST /api/chat` SSE + tool trace + cards) | Done | 8-round Gemini loop + demo fallback |
-| G2 | Shopping-app UI, desktop/mobile cart panel, Motion animations | Done | Amazon-style light theme |
-| G3 | Hinglish + Web Speech API voice input/output | Partial | Voice relies on browser Web Speech API |
-| Bonus | `/evals` dashboard + city-scoped usual-order memory | Done | 55-case eval suite |
+---
 
-## Evals
+## Technology Stack
 
-Run the eval suite against a running server (`npm run dev` or `npm start`):
+| Category | Technology |
+| --- | --- |
+| Framework | Next.js `16.5.3` (App Router), React `19.3.1`, TypeScript `^5` |
+| Styling & Motion | Tailwind CSS `4.3.3`, Motion `^15.0.3` |
+| Validation | Zod `^4.6.7` |
+| Database | PostgreSQL (`pg` `^8.23.1`) on Supabase |
+| AI & MCP | Google Gemini API, `@modelcontextprotocol/sdk` `^1.32.3` |
+| Auth & Security | `bcryptjs` `^3.0.3`, Node `crypto` (HMAC-SHA256), PostgreSQL-backed rate limiting |
+| Testing & QA | `node --test`, Playwright, ESLint `^10`, `tsc --noEmit` |
+
+---
+
+## Verified Project Metrics
+
+> Note: Metrics below come from separately executed test and evaluation runs against the target dataset scope (`120` restaurants, `3,000` dishes) and do not represent live production traffic.
+
+- **AI Evaluation Runs:**
+  - 40-intent evaluation: **39/40 passed (97.5%)**
+  - Initial live Gemini evaluation: **9/10 passed (90%)**, average **3.4** tool calls, average **20,568 ms** latency
+  - Multi-turn Gemini verification: **6 turns** (**5** live Gemini turns, **1** guided fallback)
+- **Latest Verification Suite:**
+  - Unit tests (`npm test`): **42/42 passed** across **17** suites
+  - MCP regression (`node scripts/test-mcp.ts`): **14/14 passed**
+  - API edge cases: **13/13 passed**
+  - Playwright responsive & route QA (`8` routes × `3` viewports = **24** checks): **0** horizontal overflows, **0** broken visible images, **0** page errors, **0** HTTP 5xx responses
+  - Static checks: `npm run lint` passed, `npx tsc --noEmit` passed, `npm run build` passed
+
+See [docs/TESTING.md](docs/TESTING.md) for how to run each suite.
+
+---
+
+## Security & Reliability
+
+- HMAC-SHA256 session tokens with `crypto.timingSafeEqual` and `HttpOnly`, `SameSite=Lax` cookies
+- `bcryptjs` password hashing and single-use email verification tokens
+- PostgreSQL-backed rate limiting across signup, login, verification, resend, demo, and eval endpoints
+- Parameterized SQL queries and strict user ownership scoping on all API and MCP operations
+- Atomic confirmation consumption and transaction-safe order placement
+- Production CSP headers (no `'unsafe-eval'`), open-redirect validation, and PostgreSQL SSL verification (`PG_CA_CERT`)
+
+See [docs/SECURITY.md](docs/SECURITY.md) for details.
+
+---
+
+## Installation Guide
+
+### Prerequisites
+- Node.js 20+ and npm
+- A Supabase / PostgreSQL database (optional for local dev; required in production)
+
+### Setup & Commands
+
 ```bash
-node scripts/evals.ts
+# 1. Clone the repository
+git clone https://github.com/avirallchaudhary/Twiggy-Genie.git
+cd Twiggy-Genie
+
+# 2. Install dependencies
+npm install
+
+# 3. Configure local environment variables (use placeholders / your own keys)
+cp .env.example .env.local
+
+# 4. Apply database schema to your PostgreSQL instance
+# Run db/schema.sql in your Supabase SQL Editor or via psql
+
+# 5. Start the development server
+npm run dev
 ```
 
-Latest results ([evals/results.md](evals/results.md)):
-- **Task success rate:** 98.2% (54 / 55 passed)
-- **Constraint violations:** 1 (Intent `#34` — honest dataset limit below)
-- **Average tool calls:** 5.7
-- **Average latency:** 683 ms
-- **Estimated LLM cost:** Rs 0 (demo mode)
+Verification commands:
 
-View the formatted table in the app at `/evals`.
+```bash
+npm test            # Run unit test suites (node --test tests/*.test.ts)
+npm run lint        # Run ESLint
+npx tsc --noEmit    # Run TypeScript type check
+npm run build       # Build production bundle
+```
 
-## AI Usage Log
+---
 
-- **Used AI for:** Scaffolding Next.js boilerplate, writing TypeScript types/API handlers, drafting unit tests and the 55-case eval runner, and building React UI components with Motion.
-- **Checked myself:** Verified every dataset field (`restaurants.json`, `dishes.json`, `intents.json`), tested `/mcp` end to end with a real MCP client, tested budget prompts live, and audited auth/SQL/headers.
-- **Chose not to use AI for:** Kept all guardrail rules (allergens, diet, budget, prompt-injection regexes, confirmation hash, and order state checks) in deterministic TypeScript instead of relying on LLM prompts.
+## Environment Variables
 
-## Known Limits
+See [.env.example](.env.example) for the full template. Never commit `.env.local` or real credentials.
 
-- **No `GEMINI_API_KEY`:** Chat runs in rule-based demo mode (handles search, budget, menu, cart, preview, place, track, cancel in English and Hinglish, not open-ended conversation).
-- **No `DATABASE_URL`:** Store falls back to process-local memory; data resets on restart and does not persist across serverless instances until Neon Postgres is connected.
-- **Dataset limit (`#34`):** `data/dishes.json` has zero veg, tree-nut-free dishes priced at Rs 150 or less in open Hyderabad restaurants, so intent `#34` fails honestly.
+| Variable | Scope | Description |
+| --- | --- | --- |
+| `DATABASE_URL` | Server-only | PostgreSQL connection string (`YOUR_DATABASE_URL`) |
+| `PG_CA_CERT` | Server-only | Optional PEM CA certificate for PostgreSQL TLS verification |
+| `AUTH_SECRET` | Server-only | Secret used to sign HMAC-SHA256 session/bearer tokens (`YOUR_AUTH_SECRET`) |
+| `GEMINI_API_KEY` | Server-only | Google Gemini API key (`YOUR_GEMINI_API_KEY`) |
+| `EVAL_SECRET` | Server-only | Shared secret protecting `POST /api/eval/token` |
+| `RESEND_API_KEY` | Server-only | Resend API key for verification emails |
+| `EMAIL_FROM` | Server-only | Sender address for verification emails |
+| `ENABLE_DEMO_AUTH` | Server-only | Feature flag (`true`/`false`) for one-click demo authentication |
+| `ADMIN_EMAILS` | Server-only | Comma-separated admin emails for `/admin/evals` |
+| `TRUST_PROXY` | Server-only | Set `true` behind a trusted reverse proxy for client IP extraction |
+| `NEXT_PUBLIC_APP_URL` | Public | Canonical app URL used when building verification links |
+
+---
+
+## Project Structure
+
+```text
+├── app/                # Next.js App Router pages, API routes, and /mcp endpoint
+├── components/         # UI components (header, search, Genie chat, cart, checkout, orders, account)
+├── data/               # Dataset files (restaurants.json, dishes.json, intents.json)
+├── db/                 # PostgreSQL schema (schema.sql)
+├── docs/               # Architecture, testing, and security documentation
+├── evals/              # Saved evaluation reports (results.md, results.json)
+├── lib/                # Core commerce logic, guardrails, Gemini agent, MCP server, auth, store
+├── public/images/food/ # Local category photography assets
+├── scripts/            # MCP regression (test-mcp.ts) and evaluation runner (evals.ts)
+└── tests/              # Unit test suites (node --test)
+```
+
+---
+
+## Roadmap & Current Limitations
+
+- **Current status:** Local codebase and QA suites are verified and ready for final staging acceptance.
+- **Pending deployment:** Vercel production deployment and hosted environment verification are pending.
+- **Email delivery:** Live Resend email delivery requires verification in the hosted environment.
+- **Commercial readiness:** Operating as a commercial service would require live restaurant onboarding, payment/refund gateway integration, real-time delivery partner dispatch, and production observability.
+
+---
+
+## Screenshots
+
+Local food category photography assets are stored under `public/images/food/`. Live application screenshots will be added after hosted deployment.
+
+---
+
+## Author
+
+- GitHub: [https://github.com/avirallchaudhary](https://github.com/avirallchaudhary)

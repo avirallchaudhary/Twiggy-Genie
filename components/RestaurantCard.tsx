@@ -38,7 +38,7 @@ export function RestaurantCard({
           className="transition-transform duration-300 group-hover:scale-105"
         />
         <span className="absolute bottom-2 right-2 rounded-md bg-white/95 px-2 py-0.5 text-[11px] font-semibold text-[#202020] shadow-xs">
-          {restaurant.eta_minutes} min
+          ~{restaurant.eta_minutes} min travel
         </span>
       </div>
 
@@ -46,7 +46,11 @@ export function RestaurantCard({
         <h3 className="truncate text-sm font-bold text-[#202020]">
           {restaurant.name}
         </h3>
-        <span className="shrink-0 rounded-md bg-[#13845B] px-1.5 py-0.5 text-[11px] font-bold text-white">
+        <span
+          title="Restaurant rating"
+          aria-label={`Restaurant rating ${restaurant.rating.toFixed(1)}`}
+          className="shrink-0 rounded-md bg-[#13845B] px-1.5 py-0.5 text-[11px] font-bold text-white"
+        >
           {restaurant.rating.toFixed(1)} ★
         </span>
       </div>

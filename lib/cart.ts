@@ -3,6 +3,8 @@ import { checkBudget, checkDishAllowed } from "./guardrails.ts";
 import { clearCart, getCart, saveCart } from "./store.ts";
 import type { Cart, UserProfile } from "./types.ts";
 
+export const MAX_CART_ITEM_QUANTITY = 50;
+
 export interface CartActionResult {
   ok: boolean;
   cart?: Cart;
@@ -30,6 +32,12 @@ export async function addToCart(
 ): Promise<CartActionResult> {
   if (!Number.isInteger(quantity) || quantity < 1) {
     return { ok: false, error: "Quantity must be a positive whole number." };
+  }
+  if (quantity > MAX_CART_ITEM_QUANTITY) {
+    return {
+      ok: false,
+      error: `Quantity cannot exceed ${MAX_CART_ITEM_QUANTITY} per dish.`,
+    };
   }
 
   const dish = getDishById(dishId);
@@ -68,9 +76,16 @@ export async function addToCart(
   const nextItems = [...current.items];
   const existingIndex = nextItems.findIndex((i) => i.dishId === dish.id);
   if (existingIndex >= 0) {
+    const nextQty = nextItems[existingIndex].quantity + quantity;
+    if (nextQty > MAX_CART_ITEM_QUANTITY) {
+      return {
+        ok: false,
+        error: `Quantity cannot exceed ${MAX_CART_ITEM_QUANTITY} per dish.`,
+      };
+    }
     nextItems[existingIndex] = {
       ...nextItems[existingIndex],
-      quantity: nextItems[existingIndex].quantity + quantity,
+      quantity: nextQty,
     };
   } else {
     nextItems.push({
@@ -132,6 +147,12 @@ export async function updateCartQuantity(
 ): Promise<CartActionResult> {
   if (!Number.isInteger(quantity)) {
     return { ok: false, error: "Quantity must be a whole number." };
+  }
+  if (quantity > MAX_CART_ITEM_QUANTITY) {
+    return {
+      ok: false,
+      error: `Quantity cannot exceed ${MAX_CART_ITEM_QUANTITY} per dish.`,
+    };
   }
   if (quantity <= 0) {
     return removeFromCart(user, dishId);

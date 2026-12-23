@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { SUPPORTED_CITIES } from "@/lib/cities";
 import type { DietType, Order, UserProfile } from "@/lib/types";
+import { getSafeRedirectPath } from "@/lib/url";
 import { AppFooter } from "./AppFooter";
 import { AppHeader } from "./AppHeader";
+import { ResendVerificationForm } from "./ResendVerificationForm";
 import { Badge } from "./ui/Badge";
 
 const DIETS: DietType[] = ["veg", "jain", "eggetarian", "nonveg"];
@@ -25,7 +27,8 @@ type AccountTab = "overview" | "preferences" | "orders" | "settings";
 export function AccountClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next") || "";
+  const rawNext = searchParams.get("next");
+  const nextPath = getSafeRedirectPath(rawNext, "/account");
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -95,13 +98,30 @@ export function AccountClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = (await res.json()) as { user?: UserProfile; error?: string };
-      if (!res.ok || !json.user) {
+      const json = (await res.json()) as {
+        user?: UserProfile;
+        requiresVerification?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
         setError(json.error ?? "Authentication failed.");
         return;
       }
+      if (json.requiresVerification) {
+        setNotice(
+          json.message ??
+            "Account created. Verify your email before signing in."
+        );
+        setAuthMode("login");
+        return;
+      }
+      if (!json.user) {
+        setError("Authentication failed.");
+        return;
+      }
       applyUser(json.user);
-      if (nextPath) router.push(nextPath);
+      if (rawNext) router.push(nextPath);
     } finally {
       setSaving(false);
     }
@@ -162,6 +182,12 @@ export function AccountClient() {
       />
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">
+        <Link
+          href="/"
+          className="mb-3 inline-block text-xs font-semibold text-[#747474] hover:text-[#F26B21]"
+        >
+          ‹ Back to Home
+        </Link>
         {loading ? (
           <div className="h-64 animate-pulse rounded-2xl border border-stone-200 bg-white" />
         ) : !user ? (
@@ -263,6 +289,9 @@ export function AccountClient() {
                     : "Create account"}
               </button>
             </form>
+            {authMode === "login" && (
+              <ResendVerificationForm defaultEmail={email} />
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-12">

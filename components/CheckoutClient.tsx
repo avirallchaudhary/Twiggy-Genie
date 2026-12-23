@@ -92,6 +92,12 @@ export function CheckoutClient() {
       />
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
+        <Link
+          href="/"
+          className="mb-2 inline-block text-xs font-semibold text-[#747474] hover:text-[#F26B21]"
+        >
+          ‹ Back to Home
+        </Link>
         <h1 className="text-2xl font-extrabold text-[#202020]">Checkout</h1>
 
         {loading ? (

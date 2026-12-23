@@ -44,20 +44,23 @@ export async function GET(request: Request) {
       city,
       supportedCity: false,
       supportedCities: SUPPORTED_CITIES,
+      totalRestaurants: 0,
+      totalDishes: 0,
       restaurants: [],
       dishes: [],
     });
   }
 
-  const restaurants = searchRestaurants({
+  const allRestaurants = searchRestaurants({
     city,
     cuisine,
     vegOnly: vegType === "veg",
     minRating,
     openOnly,
     query,
-  })
-    .filter((r) => !restaurantId || r.id === restaurantId)
+  }).filter((r) => !restaurantId || r.id === restaurantId);
+
+  const restaurants = allRestaurants
     .slice(0, 18)
     .map((r) => ({
       id: r.id,
@@ -71,7 +74,7 @@ export async function GET(request: Request) {
       description: sanitizeRestaurantDescription(r.description),
     }));
 
-  const rawDishes = searchDishes({
+  const allDishes = searchDishes({
     city,
     query,
     cuisine,
@@ -84,7 +87,9 @@ export async function GET(request: Request) {
     maxSpiceLevel,
     excludeAllergens,
     maxEtaMinutes,
-  }).slice(0, 40);
+  });
+
+  const rawDishes = allDishes.slice(0, 40);
 
   const dishes = rawDishes.map((d) => {
     const check = user ? checkDishAllowed(d, user) : { allowed: true as const };
@@ -105,6 +110,7 @@ export async function GET(request: Request) {
       is_open: d.isOpen,
       not_orderable: !check.allowed,
       reason: check.allowed ? null : check.reason,
+      match_reason: d.matchReason,
     };
   });
 
@@ -112,6 +118,8 @@ export async function GET(request: Request) {
     city,
     supportedCity: true,
     supportedCities: SUPPORTED_CITIES,
+    totalRestaurants: allRestaurants.length,
+    totalDishes: allDishes.length,
     restaurants,
     dishes,
   });

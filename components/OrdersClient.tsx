@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import type { Order, UserProfile } from "@/lib/types";
+import type { Cart, Order, UserProfile } from "@/lib/types";
 import { AppFooter } from "./AppFooter";
 import { AppHeader } from "./AppHeader";
 import { Badge } from "./ui/Badge";
@@ -10,6 +10,8 @@ import { Badge } from "./ui/Badge";
 export function OrdersClient() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [cartCount, setCartCount] = useState(0);
+  const [cartTotal, setCartTotal] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -21,10 +23,22 @@ export function OrdersClient() {
         if (!pJson.user) return;
         setUser(pJson.user);
 
-        const oRes = await fetch("/api/orders");
+        const [oRes, cRes] = await Promise.all([
+          fetch("/api/orders"),
+          fetch("/api/cart"),
+        ]);
         if (oRes.ok) {
           const oJson = (await oRes.json()) as { orders?: Order[] };
           setOrders(oJson.orders ?? []);
+        }
+        if (cRes.ok) {
+          const cJson = (await cRes.json()) as { cart?: Cart };
+          if (cJson.cart) {
+            setCartCount(
+              cJson.cart.items.reduce((sum, item) => sum + item.quantity, 0)
+            );
+            setCartTotal(cJson.cart.subtotal);
+          }
         }
       } finally {
         setLoading(false);
@@ -37,13 +51,20 @@ export function OrdersClient() {
       <AppHeader
         user={user}
         city={user?.city ?? "Bengaluru"}
-        cartCount={0}
+        cartCount={cartCount}
+        cartTotal={cartTotal}
         onCityChange={(_, updatedUser) => {
           if (updatedUser) setUser(updatedUser);
         }}
       />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8">
+        <Link
+          href="/"
+          className="mb-2 inline-block text-xs font-semibold text-[#747474] hover:text-[#F26B21]"
+        >
+          ‹ Back to Home
+        </Link>
         <h1 className="text-2xl font-extrabold text-[#202020]">My Orders</h1>
 
         {loading ? (

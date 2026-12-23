@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { getCollectionById } from "@/lib/collections";
 import type { Cart, UserProfile } from "@/lib/types";
 import { AppFooter } from "./AppFooter";
 import { AppHeader } from "./AppHeader";
@@ -37,35 +38,75 @@ export function SearchClient() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [cart, setCart] = useState<Cart | null>(null);
 
-  const [city, setCity] = useState(searchParams.get("city") || "Bengaluru");
-  const [query, setQuery] = useState(searchParams.get("q") || "");
-  const [cuisine, setCuisine] = useState(searchParams.get("cuisine") || "");
-  const [restaurantId, setRestaurantId] = useState(
-    searchParams.get("restaurantId") || ""
-  );
-  const [maxPrice, setMaxPrice] = useState<number | undefined>(() => {
+  const urlCity = searchParams.get("city") || user?.city || "Bengaluru";
+  const urlQuery = searchParams.get("q") || "";
+  const urlCuisine = searchParams.get("cuisine") || "";
+  const urlCollection = searchParams.get("collection") || "";
+  const activeCollection = getCollectionById(urlCollection);
+  const urlRestaurantId = searchParams.get("restaurantId") || "";
+  const urlMaxPrice = (() => {
     const p = searchParams.get("maxPrice");
-    return p && Number.isFinite(Number(p)) ? Number(p) : undefined;
-  });
-  const [vegType, setVegType] = useState(searchParams.get("vegType") || "");
-  const [jain, setJain] = useState(searchParams.get("jain") === "true");
-  const [openOnly, setOpenOnly] = useState(
-    searchParams.get("openOnly") === "true"
-  );
-  const [minRating, setMinRating] = useState(
-    searchParams.get("minRating") || ""
-  );
-  const [maxSpice, setMaxSpice] = useState(searchParams.get("maxSpice") || "");
-  const [maxEta, setMaxEta] = useState(searchParams.get("maxEta") || "");
-  const [excludeAllergens, setExcludeAllergens] = useState<string[]>([]);
+    return p && Number.isFinite(Number(p)) && Number(p) > 0
+      ? Number(p)
+      : undefined;
+  })();
+  const urlVegType = searchParams.get("vegType") || "";
+  const urlJain = searchParams.get("jain") === "true";
+  const urlOpenOnly = searchParams.get("openOnly") === "true";
+  const urlMinRating = searchParams.get("minRating") || "";
+  const urlMaxSpice = searchParams.get("maxSpice") || "";
+  const urlMaxEta = searchParams.get("maxEta") || "";
+  const urlAllergens = searchParams.get("excludeAllergens");
+  const excludeAllergens = urlAllergens
+    ? urlAllergens.split(",").map((s) => s.trim()).filter(Boolean)
+    : user?.allergens ?? [];
+  const excludeAllergensKey = excludeAllergens.join(",");
 
+  const [queryDraft, setQueryDraft] = useState<{ base: string; value: string }>({
+    base: urlQuery,
+    value: urlQuery,
+  });
+  const draftQuery = queryDraft.base === urlQuery ? queryDraft.value : urlQuery;
   const [restaurants, setRestaurants] = useState<RestaurantCardData[]>([]);
   const [dishes, setDishes] = useState<DishCardData[]>([]);
+  const [totalRestaurants, setTotalRestaurants] = useState(0);
+  const [totalDishes, setTotalDishes] = useState(0);
   const [supportedCity, setSupportedCity] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  const requestParams = new URLSearchParams({ city: urlCity });
+  if (urlQuery.trim()) requestParams.set("q", urlQuery.trim());
+  if (urlCuisine) requestParams.set("cuisine", urlCuisine);
+  if (urlRestaurantId) requestParams.set("restaurantId", urlRestaurantId);
+  if (urlMaxPrice !== undefined) requestParams.set("maxPrice", String(urlMaxPrice));
+  if (urlVegType) requestParams.set("vegType", urlVegType);
+  if (urlJain) requestParams.set("jain", "true");
+  if (urlOpenOnly) requestParams.set("openOnly", "true");
+  if (urlMinRating) requestParams.set("minRating", urlMinRating);
+  if (urlMaxSpice) requestParams.set("maxSpice", urlMaxSpice);
+  if (urlMaxEta) requestParams.set("maxEta", urlMaxEta);
+  if (excludeAllergensKey) {
+    requestParams.set("excludeAllergens", excludeAllergensKey);
+  }
+  const requestKey = requestParams.toString();
+  const loading = loadedKey !== requestKey && errorKey !== requestKey;
+
+  const updateFilters = (patch: Record<string, string | undefined>) => {
+    const next = new URLSearchParams(searchParams.toString());
+    if (!next.get("city")) next.set("city", urlCity);
+    for (const [k, v] of Object.entries(patch)) {
+      if (!v) {
+        next.delete(k);
+      } else {
+        next.set(k, v);
+      }
+    }
+    router.push(`/search?${next.toString()}`);
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -79,8 +120,6 @@ export function SearchClient() {
         const json = (await pRes.json()) as { user?: UserProfile };
         if (json.user) {
           setUser(json.user);
-          if (!searchParams.get("city")) setCity(json.user.city);
-          setExcludeAllergens(json.user.allergens);
           const cRes = await fetch("/api/cart");
           if (cRes.ok) {
             const cJson = (await cRes.json()) as { cart?: Cart };
@@ -89,65 +128,43 @@ export function SearchClient() {
         }
       }
     })();
-  }, [searchParams]);
+  }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    const params = new URLSearchParams({ city });
-    if (query.trim()) params.set("q", query.trim());
-    if (cuisine) params.set("cuisine", cuisine);
-    if (restaurantId) params.set("restaurantId", restaurantId);
-    if (maxPrice !== undefined) params.set("maxPrice", String(maxPrice));
-    if (vegType) params.set("vegType", vegType);
-    if (jain) params.set("jain", "true");
-    if (openOnly) params.set("openOnly", "true");
-    if (minRating) params.set("minRating", minRating);
-    if (maxSpice) params.set("maxSpice", maxSpice);
-    if (maxEta) params.set("maxEta", maxEta);
-    if (excludeAllergens.length > 0) {
-      params.set("excludeAllergens", excludeAllergens.join(","));
-    }
+    const controller = new AbortController();
 
-    fetch(`/api/search?${params.toString()}`)
+    fetch(`/api/search?${requestKey}`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error("Could not load search results.");
         return res.json() as Promise<{
           supportedCity: boolean;
+          totalRestaurants?: number;
+          totalDishes?: number;
           restaurants: RestaurantCardData[];
           dishes: DishCardData[];
         }>;
       })
       .then((json) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setError(null);
         setSupportedCity(json.supportedCity);
         setRestaurants(json.restaurants);
         setDishes(json.dishes);
+        setTotalRestaurants(json.totalRestaurants ?? json.restaurants.length);
+        setTotalDishes(json.totalDishes ?? json.dishes.length);
+        setLoadedKey(requestKey);
       })
-      .catch(() => {
-        if (!cancelled) setError("Could not load search results.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setError("Could not load search results.");
+        setErrorKey(requestKey);
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [
-    city,
-    cuisine,
-    excludeAllergens,
-    jain,
-    maxEta,
-    maxPrice,
-    maxSpice,
-    minRating,
-    openOnly,
-    query,
-    restaurantId,
-    vegType,
-  ]);
+  }, [requestKey]);
 
   const handleAddDish = async (dish: DishCardData) => {
     if (!user) {
@@ -189,13 +206,13 @@ export function SearchClient() {
     <div className="flex min-h-screen flex-col bg-[#FAF7F2] text-[#202020]">
       <AppHeader
         user={user}
-        city={city}
+        city={urlCity}
         cartCount={cartCount}
         cartTotal={cart?.subtotal ?? 0}
-        initialQuery={query}
+        initialQuery={urlQuery}
         onCityChange={(newCity, updatedUser) => {
-          setCity(newCity);
           if (updatedUser) setUser(updatedUser);
+          updateFilters({ city: newCity });
         }}
       />
 
@@ -206,50 +223,89 @@ export function SearchClient() {
       )}
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#747474]">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => router.push("/")}
+              className="font-semibold hover:text-[#F26B21]"
+            >
+              ‹ Back to Home
+            </button>
+            {activeCollection && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 font-semibold text-[#F26B21]">
+                <span>Collection: {activeCollection.title}</span>
+                <button
+                  type="button"
+                  aria-label="Clear collection"
+                  onClick={() => updateFilters({ collection: undefined })}
+                  className="hover:text-[#202020]"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+          </div>
+          <span>Searching in {urlCity}</span>
+        </div>
+
         <div className="rounded-xl border border-stone-200 bg-white p-4 shadow-2xs">
-          <div className="flex flex-col gap-3 sm:flex-row">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = draftQuery.trim();
+              setQueryDraft({ base: trimmed, value: trimmed });
+              updateFilters({ q: trimmed || undefined });
+            }}
+            className="flex flex-col gap-3 sm:flex-row"
+          >
             <input
               type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              value={draftQuery}
+              onChange={(e) =>
+                setQueryDraft({ base: urlQuery, value: e.target.value })
+              }
               placeholder="Search dishes, cuisines, or restaurants..."
               className="min-h-[44px] flex-1 rounded-xl border border-stone-300 bg-[#FAF7F2] px-3.5 text-sm focus:border-[#F26B21] focus:bg-white focus:outline-none"
             />
             <button
+              type="submit"
+              className="min-h-[44px] rounded-xl bg-[#202020] px-5 text-xs font-bold text-white hover:bg-stone-800"
+            >
+              Search
+            </button>
+            <button
               type="button"
               onClick={() => setBudgetOpen(true)}
               className={`min-h-[44px] rounded-xl border px-4 text-xs font-bold ${
-                maxPrice !== undefined
+                urlMaxPrice !== undefined
                   ? "border-[#F26B21] bg-[#F26B21] text-white"
                   : "border-stone-300 bg-white text-[#202020]"
               }`}
             >
-              {maxPrice !== undefined ? `Max ₹${maxPrice}` : "Budget"}
+              {urlMaxPrice !== undefined ? `Max ₹${urlMaxPrice}` : "Budget"}
             </button>
             <button
               type="button"
               onClick={() => {
-                setQuery("");
-                setCuisine("");
-                setRestaurantId("");
-                setMaxPrice(undefined);
-                setVegType("");
-                setJain(false);
-                setOpenOnly(false);
-                setMinRating("");
-                setMaxSpice("");
-                setMaxEta("");
+                setQueryDraft({ base: "", value: "" });
+                router.push(`/search?city=${encodeURIComponent(urlCity)}`);
               }}
               className="min-h-[44px] rounded-xl border border-stone-300 bg-white px-4 text-xs font-semibold text-[#747474] hover:text-[#202020]"
             >
               Clear filters
             </button>
-          </div>
+          </form>
 
           <div className="mt-3 flex flex-wrap gap-2">
             <select
-              value={cuisine}
-              onChange={(e) => setCuisine(e.target.value)}
+              value={urlCuisine}
+              onChange={(e) =>
+                updateFilters({
+                  cuisine: e.target.value || undefined,
+                  restaurantId: undefined,
+                })
+              }
               aria-label="Cuisine"
               className="min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-medium"
             >
@@ -262,8 +318,10 @@ export function SearchClient() {
             </select>
 
             <select
-              value={vegType}
-              onChange={(e) => setVegType(e.target.value)}
+              value={urlVegType}
+              onChange={(e) =>
+                updateFilters({ vegType: e.target.value || undefined })
+              }
               aria-label="Veg or non-veg"
               className="min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-medium"
             >
@@ -274,8 +332,10 @@ export function SearchClient() {
             </select>
 
             <select
-              value={minRating}
-              onChange={(e) => setMinRating(e.target.value)}
+              value={urlMinRating}
+              onChange={(e) =>
+                updateFilters({ minRating: e.target.value || undefined })
+              }
               aria-label="Minimum rating"
               className="min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-medium"
             >
@@ -285,8 +345,10 @@ export function SearchClient() {
             </select>
 
             <select
-              value={maxSpice}
-              onChange={(e) => setMaxSpice(e.target.value)}
+              value={urlMaxSpice}
+              onChange={(e) =>
+                updateFilters({ maxSpice: e.target.value || undefined })
+              }
               aria-label="Max spice level"
               className="min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-medium"
             >
@@ -296,8 +358,10 @@ export function SearchClient() {
             </select>
 
             <select
-              value={maxEta}
-              onChange={(e) => setMaxEta(e.target.value)}
+              value={urlMaxEta}
+              onChange={(e) =>
+                updateFilters({ maxEta: e.target.value || undefined })
+              }
               aria-label="Max delivery ETA"
               className="min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-medium"
             >
@@ -308,9 +372,11 @@ export function SearchClient() {
 
             <button
               type="button"
-              onClick={() => setJain((v) => !v)}
+              onClick={() =>
+                updateFilters({ jain: urlJain ? undefined : "true" })
+              }
               className={`min-h-[38px] rounded-lg border px-3 text-xs font-semibold ${
-                jain
+                urlJain
                   ? "border-[#13845B] bg-[#13845B] text-white"
                   : "border-stone-300 bg-white text-[#202020]"
               }`}
@@ -320,9 +386,11 @@ export function SearchClient() {
 
             <button
               type="button"
-              onClick={() => setOpenOnly((v) => !v)}
+              onClick={() =>
+                updateFilters({ openOnly: urlOpenOnly ? undefined : "true" })
+              }
               className={`min-h-[38px] rounded-lg border px-3 text-xs font-semibold ${
-                openOnly
+                urlOpenOnly
                   ? "border-[#F26B21] bg-[#F26B21] text-white"
                   : "border-stone-300 bg-white text-[#202020]"
               }`}
@@ -341,13 +409,17 @@ export function SearchClient() {
                 <button
                   key={a}
                   type="button"
-                  onClick={() =>
-                    setExcludeAllergens((prev) =>
-                      prev.includes(a)
-                        ? prev.filter((x) => x !== a)
-                        : [...prev, a]
-                    )
-                  }
+                  onClick={() => {
+                    const nextAllergens = active
+                      ? excludeAllergens.filter((x) => x !== a)
+                      : [...excludeAllergens, a];
+                    updateFilters({
+                      excludeAllergens:
+                        nextAllergens.length > 0
+                          ? nextAllergens.join(",")
+                          : undefined,
+                    });
+                  }}
                   className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
                     active
                       ? "border-[#D64545] bg-red-50 text-[#D64545]"
@@ -364,7 +436,7 @@ export function SearchClient() {
         {!supportedCity ? (
           <div className="mt-6 rounded-xl border border-stone-200 bg-white p-6 text-center">
             <h2 className="text-base font-bold text-[#202020]">
-              No restaurant data for {city}
+              No restaurant data for {urlCity}
             </h2>
             <p className="mt-1 text-sm text-[#747474]">
               Please choose Bengaluru, Mumbai, Delhi, Hyderabad, Pune, or
@@ -387,20 +459,20 @@ export function SearchClient() {
         ) : dishes.length === 0 && restaurants.length === 0 ? (
           <div className="mt-6 rounded-xl border border-stone-200 bg-white p-8 text-center">
             <h2 className="text-base font-bold text-[#202020]">
-              {maxPrice !== undefined
-                ? `No dishes available within ₹${maxPrice}. Try increasing your budget.`
+              {urlMaxPrice !== undefined
+                ? `No dishes available within ₹${urlMaxPrice}. Try increasing your budget.`
                 : "No matching restaurants or dishes found."}
             </h2>
             <p className="mt-1 text-xs text-[#747474]">
               Adjust your filters or clear search to explore all dishes in{" "}
-              {city}.
+              {urlCity}.
             </p>
           </div>
         ) : (
           <div className="mt-6 space-y-8">
-            {dishes.length === 0 && maxPrice !== undefined && (
+            {dishes.length === 0 && urlMaxPrice !== undefined && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-medium text-amber-900">
-                No dishes available within ₹{maxPrice}. Try increasing your
+                No dishes available within ₹{urlMaxPrice}. Try increasing your
                 budget.
               </div>
             )}
@@ -408,8 +480,10 @@ export function SearchClient() {
             {dishes.length > 0 && (
               <section>
                 <h2 className="text-base font-bold text-[#202020]">
-                  Dishes ({dishes.length})
-                  {maxPrice !== undefined ? ` · ₹${maxPrice} or less` : ""}
+                  {totalDishes > dishes.length
+                    ? `Showing ${dishes.length} of ${totalDishes} dishes`
+                    : `Dishes (${dishes.length})`}
+                  {urlMaxPrice !== undefined ? ` · ₹${urlMaxPrice} or less` : ""}
                 </h2>
                 <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {dishes.map((d) => (
@@ -420,7 +494,7 @@ export function SearchClient() {
                         cart?.items.find((i) => i.dishId === d.id)?.quantity ??
                         0
                       }
-                      userBudget={maxPrice ?? user?.budget}
+                      userBudget={urlMaxPrice ?? user?.budget}
                       onAdd={handleAddDish}
                       onUpdateQty={handleUpdateQty}
                     />
@@ -429,17 +503,21 @@ export function SearchClient() {
               </section>
             )}
 
-            {restaurants.length > 0 && !restaurantId && (
+            {restaurants.length > 0 && !urlRestaurantId && (
               <section>
                 <h2 className="text-base font-bold text-[#202020]">
-                  Restaurants ({restaurants.length})
+                  {totalRestaurants > restaurants.length
+                    ? `Showing ${restaurants.length} of ${totalRestaurants} restaurants`
+                    : `Restaurants (${restaurants.length})`}
                 </h2>
                 <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {restaurants.map((r) => (
                     <RestaurantCard
                       key={r.id}
                       restaurant={r}
-                      onClick={(picked) => setRestaurantId(picked.id)}
+                      onClick={(picked) =>
+                        updateFilters({ restaurantId: picked.id })
+                      }
                     />
                   ))}
                 </div>
@@ -453,8 +531,10 @@ export function SearchClient() {
 
       {budgetOpen && (
         <BudgetDrawer
-          currentBudget={maxPrice}
-          onApply={(b) => setMaxPrice(b)}
+          currentBudget={urlMaxPrice}
+          onApply={(b) =>
+            updateFilters({ maxPrice: b !== undefined ? String(b) : undefined })
+          }
           onClose={() => setBudgetOpen(false)}
         />
       )}

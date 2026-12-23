@@ -1,4 +1,4 @@
-import { Pool } from "@neondatabase/serverless";
+import { Pool } from "pg";
 import type {
   Cart,
   CartItem,
@@ -48,9 +48,30 @@ export function requireDatabaseUrl(): string {
   return url;
 }
 
-function getPool(): Pool | null {
+export function buildPgSslConfig(
+  url: string
+): { rejectUnauthorized: boolean; ca?: string } | undefined {
+  const isLocal = url.includes("localhost") || url.includes("127.0.0.1");
+  if (isLocal) return undefined;
+
+  const ca = process.env.PG_CA_CERT?.trim();
+  if (ca) {
+    return {
+      rejectUnauthorized: true,
+      ca: ca.replace(/\\n/g, "\n"),
+    };
+  }
+  return { rejectUnauthorized: true };
+}
+
+export function getPool(): Pool | null {
   const url = process.env.DATABASE_URL?.trim();
   if (!url) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "DATABASE_URL is missing. Set it in .env.local or Vercel environment variables."
+      );
+    }
     if (!globalForStore.__twiggyStoreLogged) {
       console.info("Store: using in-memory fallback (DATABASE_URL not set).");
       globalForStore.__twiggyStoreLogged = true;
@@ -59,10 +80,14 @@ function getPool(): Pool | null {
   }
 
   if (!globalForStore.__twiggyPgPool) {
-    globalForStore.__twiggyPgPool = new Pool({ connectionString: url });
+    globalForStore.__twiggyPgPool = new Pool({
+      connectionString: url,
+      max: 5,
+      ssl: buildPgSslConfig(url),
+    });
   }
   if (!globalForStore.__twiggyStoreLogged) {
-    console.info("Store: using Neon Postgres.");
+    console.info("Store: using PostgreSQL.");
     globalForStore.__twiggyStoreLogged = true;
   }
   return globalForStore.__twiggyPgPool;
@@ -90,6 +115,14 @@ function mapUserRow(row: Record<string, unknown>): UserRecord {
     diet: String(row.diet ?? "veg") as DietType,
     allergens: Array.isArray(row.allergens) ? row.allergens.map(String) : [],
     budget: Number(row.budget ?? 500),
+    emailVerified:
+      row.email_verified === undefined ? true : Boolean(row.email_verified),
+    verificationToken: row.verification_token
+      ? String(row.verification_token)
+      : null,
+    verificationExpiresAt: row.verification_expires_at
+      ? new Date(String(row.verification_expires_at)).toISOString()
+      : null,
     createdAt: new Date(String(row.created_at)).toISOString(),
   };
 }
@@ -104,8 +137,8 @@ export async function createUser(user: UserRecord): Promise<UserRecord> {
   }
 
   const res = await pool.query(
-    `INSERT INTO users (id, email, password_hash, name, address, city, diet, allergens, budget, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `INSERT INTO users (id, email, password_hash, name, address, city, diet, allergens, budget, email_verified, verification_token, verification_expires_at, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING *`,
     [
       user.id,
@@ -117,9 +150,84 @@ export async function createUser(user: UserRecord): Promise<UserRecord> {
       user.diet,
       user.allergens,
       user.budget,
+      user.emailVerified ?? true,
+      user.verificationToken ?? null,
+      user.verificationExpiresAt ?? null,
       user.createdAt,
     ]
   );
+  return mapUserRow(res.rows[0] as Record<string, unknown>);
+}
+
+export async function findUserByVerificationToken(
+  token: string
+): Promise<UserRecord | null> {
+  const pool = getPool();
+  if (!pool) {
+    for (const u of getMemoryStore().users.values()) {
+      if (u.verificationToken === token) return u;
+    }
+    return null;
+  }
+
+  const res = await pool.query(
+    `SELECT * FROM users WHERE verification_token = $1 LIMIT 1`,
+    [token]
+  );
+  if (res.rows.length === 0) return null;
+  return mapUserRow(res.rows[0] as Record<string, unknown>);
+}
+
+export async function markEmailVerified(
+  userId: string
+): Promise<UserRecord | null> {
+  const pool = getPool();
+  if (!pool) {
+    const user = getMemoryStore().users.get(userId);
+    if (!user || !user.verificationToken) return null;
+    user.emailVerified = true;
+    user.verificationToken = null;
+    user.verificationExpiresAt = null;
+    return user;
+  }
+
+  const res = await pool.query(
+    `UPDATE users
+     SET email_verified = TRUE, verification_token = NULL, verification_expires_at = NULL
+     WHERE id = $1 AND verification_token IS NOT NULL
+     RETURNING *`,
+    [userId]
+  );
+  if (res.rows.length === 0) return null;
+  return mapUserRow(res.rows[0] as Record<string, unknown>);
+}
+
+export async function rotateVerificationToken(
+  email: string,
+  newToken: string,
+  expiresAt: string
+): Promise<UserRecord | null> {
+  const normalized = email.toLowerCase();
+  const pool = getPool();
+  if (!pool) {
+    const mem = getMemoryStore();
+    const id = mem.usersByEmail.get(normalized);
+    if (!id) return null;
+    const user = mem.users.get(id);
+    if (!user || user.emailVerified !== false) return null;
+    user.verificationToken = newToken;
+    user.verificationExpiresAt = expiresAt;
+    return user;
+  }
+
+  const res = await pool.query(
+    `UPDATE users
+     SET verification_token = $2, verification_expires_at = $3
+     WHERE email = $1 AND email_verified = FALSE
+     RETURNING *`,
+    [normalized, newToken, expiresAt]
+  );
+  if (res.rows.length === 0) return null;
   return mapUserRow(res.rows[0] as Record<string, unknown>);
 }
 
@@ -385,6 +493,79 @@ export async function createOrder(order: Order): Promise<Order> {
     }
     await client.query("COMMIT");
     return order;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Atomically consumes the confirmation, inserts the order and its items,
+ * and clears the user's cart inside a single PostgreSQL transaction.
+ */
+export async function placeOrderTransaction(
+  order: Order,
+  confirmationId: string
+): Promise<boolean> {
+  const pool = getPool();
+  if (!pool) {
+    const mem = getMemoryStore();
+    const conf = mem.confirmations.get(confirmationId);
+    if (!conf || conf.userId !== order.userId) {
+      return false;
+    }
+    mem.confirmations.delete(confirmationId);
+    mem.orders.set(order.id, structuredClone(order));
+    mem.carts.set(order.userId, emptyCart(order.userId));
+    return true;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const consumed = await client.query(
+      `DELETE FROM confirmations WHERE id = $1 AND user_id = $2 RETURNING id`,
+      [confirmationId, order.userId]
+    );
+    if ((consumed.rowCount ?? 0) === 0) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+
+    await client.query(
+      `INSERT INTO orders (id, user_id, restaurant_id, restaurant_name, total_amount, status, placed_at, cancelled_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        order.id,
+        order.userId,
+        order.restaurantId,
+        order.restaurantName,
+        order.totalAmount,
+        order.status,
+        order.placedAt,
+        order.cancelledAt,
+      ]
+    );
+    for (const item of order.items) {
+      await client.query(
+        `INSERT INTO order_items (order_id, dish_id, dish_name, price, quantity)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [order.id, item.dishId, item.dishName, item.price, item.quantity]
+      );
+    }
+
+    await client.query(`DELETE FROM cart_items WHERE user_id = $1`, [
+      order.userId,
+    ]);
+    await client.query(
+      `UPDATE carts SET restaurant_id = NULL, restaurant_name = NULL, updated_at = NOW() WHERE user_id = $1`,
+      [order.userId]
+    );
+
+    await client.query("COMMIT");
+    return true;
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;

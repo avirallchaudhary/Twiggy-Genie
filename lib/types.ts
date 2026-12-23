@@ -14,11 +14,14 @@ export interface UserProfile {
   allergens: string[];
   budget: number;
   role?: UserRole;
+  emailVerified?: boolean;
   createdAt: string;
 }
 
 export interface UserRecord extends UserProfile {
   passwordHash: string;
+  verificationToken?: string | null;
+  verificationExpiresAt?: string | null;
 }
 
 export interface Restaurant {

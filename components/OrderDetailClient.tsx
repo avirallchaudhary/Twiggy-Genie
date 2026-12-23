@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "motion/react";
-import type { Order, OrderStatus, UserProfile } from "@/lib/types";
+import type { Cart, Order, OrderStatus, UserProfile } from "@/lib/types";
 import { AppFooter } from "./AppFooter";
 import { AppHeader } from "./AppHeader";
 import { Badge } from "./ui/Badge";
@@ -19,6 +19,8 @@ const TIMELINE_STEPS: Array<{ status: OrderStatus; label: string }> = [
 export function OrderDetailClient({ orderId }: { orderId: string }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
+  const [cartCount, setCartCount] = useState(0);
+  const [cartTotal, setCartTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -45,7 +47,19 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
         const pJson = (await pRes.json()) as { user?: UserProfile };
         if (!pJson.user) return;
         setUser(pJson.user);
-        await fetchOrder();
+        const [, cRes] = await Promise.all([
+          fetchOrder(),
+          fetch("/api/cart"),
+        ]);
+        if (cRes.ok) {
+          const cJson = (await cRes.json()) as { cart?: Cart };
+          if (cJson.cart) {
+            setCartCount(
+              cJson.cart.items.reduce((sum, item) => sum + item.quantity, 0)
+            );
+            setCartTotal(cJson.cart.subtotal);
+          }
+        }
       } finally {
         setLoading(false);
       }
@@ -96,7 +110,8 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
       <AppHeader
         user={user}
         city={user?.city ?? "Bengaluru"}
-        cartCount={0}
+        cartCount={cartCount}
+        cartTotal={cartTotal}
         onCityChange={(_, updatedUser) => {
           if (updatedUser) setUser(updatedUser);
         }}

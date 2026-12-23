@@ -2,12 +2,11 @@ import crypto from "node:crypto";
 import { getDishById, getRestaurantById } from "./data.ts";
 import { checkBudget, checkDishAllowed } from "./guardrails.ts";
 import {
-  clearCart,
-  createOrder,
   deleteConfirmation,
   getCart,
   getConfirmation,
   getOrder,
+  placeOrderTransaction,
   saveConfirmation,
   updateOrderStatus,
 } from "./store.ts";
@@ -59,11 +58,17 @@ export async function previewOrder(
     };
   }
 
-  // Re-check guardrails at preview time in case the user changed their profile.
+  // Re-check guardrails and authoritative prices at preview time.
   for (const item of cart.items) {
     const dish = getDishById(item.dishId);
     if (!dish) {
       return { ok: false, error: `Dish ${item.dishId} is no longer available.` };
+    }
+    if (dish.price !== item.price) {
+      return {
+        ok: false,
+        error: `Price changed for ${dish.name}. Please re-add it to your cart.`,
+      };
     }
     const check = checkDishAllowed(dish, user);
     if (!check.allowed) {
@@ -171,9 +176,13 @@ export async function placeOrder(
     cancelledAt: null,
   };
 
-  await createOrder(order);
-  await deleteConfirmation(conf.id, user.id);
-  await clearCart(user.id);
+  const committed = await placeOrderTransaction(order, conf.id);
+  if (!committed) {
+    return {
+      ok: false,
+      error: "Confirmation already used or expired. Please run preview_order again.",
+    };
+  }
 
   return { ok: true, order };
 }

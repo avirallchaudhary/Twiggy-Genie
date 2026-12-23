@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthenticatedUser } from "@/lib/auth";
-import { cancelOrder, placeOrder, previewOrder, trackOrder } from "@/lib/orders";
+import {
+  cancelOrder,
+  computeSimulatedStatus,
+  placeOrder,
+  previewOrder,
+  trackOrder,
+} from "@/lib/orders";
 import { listOrders } from "@/lib/store";
 
 const orderActionSchema = z.object({
@@ -16,7 +22,10 @@ export async function GET(request: Request) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
-  const orders = await listOrders(user.id);
+  const orders = (await listOrders(user.id)).map((o) => ({
+    ...o,
+    status: computeSimulatedStatus(o),
+  }));
   return NextResponse.json({ orders });
 }
 

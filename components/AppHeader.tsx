@@ -32,7 +32,11 @@ export function AppHeader({
 }: AppHeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const [query, setQuery] = useState(initialQuery);
+  const [queryDraft, setQueryDraft] = useState<{ base: string; value: string }>({
+    base: initialQuery,
+    value: initialQuery,
+  });
+  const query = queryDraft.base === initialQuery ? queryDraft.value : initialQuery;
   const [placeholderIdx, setPlaceholderIdx] = useState(0);
   const [locationOpen, setLocationOpen] = useState(false);
 
@@ -45,8 +49,10 @@ export function AppHeader({
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmed = query.trim();
+    setQueryDraft({ base: trimmed, value: trimmed });
     const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query.trim());
+    if (trimmed) params.set("q", trimmed);
     params.set("city", city);
     router.push(`/search?${params.toString()}`);
   };
@@ -54,21 +60,23 @@ export function AppHeader({
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <BrandLogo />
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+            <div className="shrink-0">
+              <BrandLogo />
+            </div>
 
             <button
               type="button"
               onClick={() => setLocationOpen(true)}
-              className="flex min-h-[40px] flex-col justify-center rounded-lg px-2.5 text-left transition-colors hover:bg-[#FAF7F2]"
+              className="flex min-h-[40px] min-w-0 flex-col justify-center rounded-lg px-1.5 text-left transition-colors hover:bg-[#FAF7F2] sm:px-2.5"
             >
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#F26B21]">
+              <span className="whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-[#F26B21] sm:text-[10px]">
                 Deliver to
               </span>
               <span className="flex items-center gap-1 text-xs font-semibold text-[#202020]">
-                <span>{city}</span>
-                <span aria-hidden="true" className="text-[#747474]">
+                <span className="truncate">{city}</span>
+                <span aria-hidden="true" className="shrink-0 text-[#747474]">
                   ▾
                 </span>
               </span>
@@ -94,17 +102,25 @@ export function AppHeader({
               <input
                 type="search"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) =>
+                  setQueryDraft({ base: initialQuery, value: e.target.value })
+                }
                 placeholder={PLACEHOLDERS[placeholderIdx]}
                 aria-label="Search restaurants and dishes"
                 className="w-full bg-transparent text-sm text-[#202020] placeholder:text-[#747474] focus:outline-none"
               />
+              <button
+                type="submit"
+                className="ml-2 rounded-lg bg-[#F26B21] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#dc5b16]"
+              >
+                Go
+              </button>
             </div>
           </form>
 
           <nav
             aria-label="Main navigation"
-            className="flex items-center gap-1.5 sm:gap-2"
+            className="flex shrink-0 items-center gap-1.5 sm:gap-2"
           >
             <Link
               href="/search"
@@ -119,7 +135,7 @@ export function AppHeader({
 
             <Link
               href="/genie"
-              className={`inline-flex min-h-[40px] items-center rounded-lg px-2.5 text-xs font-semibold ${
+              className={`hidden min-h-[40px] items-center rounded-lg px-2.5 text-xs font-semibold sm:inline-flex ${
                 pathname === "/genie"
                   ? "bg-orange-50 text-[#F26B21]"
                   : "text-[#202020] hover:bg-[#FAF7F2]"
@@ -172,11 +188,39 @@ export function AppHeader({
                   </span>
                 </>
               ) : (
-                <span>Sign in</span>
+                <span className="whitespace-nowrap">Sign in</span>
               )}
             </Link>
           </nav>
         </div>
+
+        <nav
+          aria-label="Mobile navigation"
+          className="flex items-center justify-around border-t border-stone-100 bg-white px-2 py-1.5 sm:hidden"
+        >
+          {[
+            { href: "/", label: "Home", active: pathname === "/" },
+            { href: "/search", label: "Search", active: pathname === "/search" },
+            { href: "/genie", label: "Genie AI", active: pathname === "/genie" },
+            {
+              href: "/orders",
+              label: "My Orders",
+              active: pathname.startsWith("/orders"),
+            },
+          ].map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                item.active
+                  ? "bg-orange-50 text-[#F26B21]"
+                  : "text-[#57534e] hover:text-[#202020]"
+              }`}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
       </header>
 
       {locationOpen && (

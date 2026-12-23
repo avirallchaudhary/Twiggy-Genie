@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { buildPgSslConfig } from "../lib/store.ts";
+
+const require = createRequire(path.join(process.cwd(), "package.json"));
+const { loadEnvConfig } = require("@next/env") as {
+  loadEnvConfig: (dir: string) => void;
+};
+const pg = require("pg") as typeof import("pg");
+loadEnvConfig(process.cwd());
 
 const BASE_URL = process.env.MCP_TEST_BASE_URL ?? "http://localhost:3000";
 
@@ -43,9 +53,18 @@ async function main() {
   logStep("Unauthenticated /mcp returns 401", unauthRes.status === 401, `status=${unauthRes.status}`);
 
   // 2. Get eval token (veg + peanut allergy)
+  const evalSecret = process.env.EVAL_SECRET?.trim();
+  if (!evalSecret) {
+    console.error("FAIL: EVAL_SECRET is missing. Set EVAL_SECRET in .env.local or the environment.");
+    process.exit(1);
+  }
+
   const tokenRes = await fetch(`${BASE_URL}/api/eval/token`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-eval-secret": evalSecret,
+    },
     body: JSON.stringify({
       diet: "veg",
       allergens: ["peanut"],
@@ -58,17 +77,26 @@ async function main() {
   logStep("POST /api/eval/token returns token", tokenRes.ok && token.length > 10);
   if (!token) return;
 
-  // 3. Connect real MCP client
+  const payloadSegment = token.split(".")[0] ?? "";
+  const decoded = payloadSegment
+    ? (JSON.parse(Buffer.from(payloadSegment, "base64url").toString("utf8")) as {
+        sub?: string;
+      })
+    : {};
+  const syntheticUserId = typeof decoded.sub === "string" ? decoded.sub : "";
+
   const client = new Client({ name: "twiggy-e2e-test", version: "1.0.0" });
-  const transport = new StreamableHTTPClientTransport(new URL(`${BASE_URL}/mcp`), {
-    requestInit: {
-      headers: {
-        Authorization: `Bearer ${token}`,
+  try {
+    // 3. Connect real MCP client
+    const transport = new StreamableHTTPClientTransport(new URL(`${BASE_URL}/mcp`), {
+      requestInit: {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
       },
-    },
-  });
-  await client.connect(transport);
-  logStep("MCP client connected", true);
+    });
+    await client.connect(transport);
+    logStep("MCP client connected", true);
 
   // 4. List tools and verify exact 8 names
   const listed = await client.listTools();
@@ -213,8 +241,46 @@ async function main() {
     !cancelRes.isError && getStructured(cancelRes).status === "CANCELLED",
     getText(cancelRes).split("\n")[0]
   );
+  } finally {
+    try {
+      await client.close();
+    } catch {
+      // ignore close errors during cleanup
+    }
+    const dbUrl = process.env.DATABASE_URL?.trim();
+    if (dbUrl && syntheticUserId.startsWith("eval_")) {
+      const pool = new pg.Pool({
+        connectionString: dbUrl,
+        max: 2,
+        ssl: buildPgSslConfig(dbUrl),
+      });
+      const pgClient = await pool.connect();
+      try {
+        await pgClient.query("BEGIN");
+        await pgClient.query(
+          `DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE user_id = $1)`,
+          [syntheticUserId]
+        );
+        await pgClient.query(`DELETE FROM orders WHERE user_id = $1`, [syntheticUserId]);
+        await pgClient.query(`DELETE FROM confirmations WHERE user_id = $1`, [syntheticUserId]);
+        await pgClient.query(`DELETE FROM cart_items WHERE user_id = $1`, [syntheticUserId]);
+        await pgClient.query(`DELETE FROM carts WHERE user_id = $1`, [syntheticUserId]);
+        const del = await pgClient.query(
+          `DELETE FROM users WHERE id = $1 AND email LIKE '%@eval.local'`,
+          [syntheticUserId]
+        );
+        await pgClient.query("COMMIT");
+        console.log(`Cleanup deleted synthetic eval user: ${del.rowCount ?? 0}`);
+      } catch (err) {
+        await pgClient.query("ROLLBACK");
+        throw err;
+      } finally {
+        pgClient.release();
+        await pool.end();
+      }
+    }
+  }
 
-  await client.close();
   assert.equal(process.exitCode ?? 0, 0);
 }
 

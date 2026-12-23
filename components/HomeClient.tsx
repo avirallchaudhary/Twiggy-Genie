@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { buildCollectionHref, CURATED_COLLECTIONS } from "@/lib/collections";
 import type { Cart, UserProfile } from "@/lib/types";
 import { AppFooter } from "./AppFooter";
 import { AppHeader } from "./AppHeader";
@@ -11,27 +12,6 @@ import { CuisineCarousel } from "./CuisineCarousel";
 import { DishCard, type DishCardData } from "./DishCard";
 import { RestaurantCard, type RestaurantCardData } from "./RestaurantCard";
 import { FoodImage } from "./ui/FoodImage";
-
-const COLLECTIONS = [
-  {
-    title: "Best biryani near you",
-    subtitle: "Top rated biryani spots",
-    href: "/search?cuisine=Biryani",
-    imageLabel: "biryani",
-  },
-  {
-    title: "Light and healthy",
-    subtitle: "Veg picks under ₹300",
-    href: "/search?vegType=veg&maxPrice=300",
-    imageLabel: "healthy",
-  },
-  {
-    title: "Sweet tooth",
-    subtitle: "Desserts & quick treats",
-    href: "/search?cuisine=Desserts",
-    imageLabel: "desserts",
-  },
-];
 
 export function HomeClient() {
   const router = useRouter();
@@ -351,10 +331,10 @@ export function HomeClient() {
             Curated collections
           </h2>
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-            {COLLECTIONS.map((col) => (
+            {CURATED_COLLECTIONS.map((col) => (
               <Link
-                key={col.title}
-                href={`${col.href}&city=${encodeURIComponent(city)}`}
+                key={col.id}
+                href={buildCollectionHref(col, city)}
                 className="group relative h-36 overflow-hidden rounded-xl border border-stone-200 shadow-xs"
               >
                 <FoodImage

@@ -12,6 +12,7 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import type { Cart, Order, UserProfile } from "@/lib/types";
 import { AppHeader } from "./AppHeader";
 import { CartPanel } from "./CartPanel";
+import { MarkdownText } from "./MarkdownText";
 import {
   ResultCards,
   type DishCardItem,
@@ -54,12 +55,16 @@ interface SpeechRecognitionEventLike {
   results: ArrayLike<SpeechRecognitionResultLike>;
 }
 
+interface SpeechRecognitionErrorEventLike {
+  error?: string;
+}
+
 interface SpeechRecognitionLike {
   lang: string;
   interimResults: boolean;
   maxAlternatives: number;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -125,6 +130,9 @@ export function GenieWorkspace() {
   const [cartWarning, setCartWarning] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [expandedCardMsgs, setExpandedCardMsgs] = useState<
+    Record<string, boolean>
+  >({});
   const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(
     null
   );
@@ -339,12 +347,19 @@ export function GenieWorkspace() {
             updateActiveMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
-                  ? {
-                      ...m,
-                      restaurants: restaurants ?? m.restaurants,
-                      dishes: dishes ?? m.dishes,
-                      menuHeader: menuHeader ?? m.menuHeader,
-                    }
+                  ? payload.tool === "get_menu" || dishes
+                    ? {
+                        ...m,
+                        restaurants: undefined,
+                        dishes: dishes ?? m.dishes,
+                        menuHeader: menuHeader ?? m.menuHeader,
+                      }
+                    : {
+                        ...m,
+                        restaurants: restaurants ?? m.restaurants,
+                        dishes: undefined,
+                        menuHeader: undefined,
+                      }
                   : m
               )
             );
@@ -369,6 +384,10 @@ export function GenieWorkspace() {
       if (fullReply) {
         speakIfVoice(usedVoice, fullReply);
       }
+      latestReplyRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
     } finally {
       setSending(false);
     }
@@ -439,14 +458,38 @@ export function GenieWorkspace() {
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     rec.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript ?? "";
-      if (transcript) void sendMessage(transcript, true);
+      const transcript = event.results[0]?.[0]?.transcript?.trim() ?? "";
+      if (!transcript) {
+        showToast("No speech detected. Try speaking again.", true);
+        return;
+      }
+      void sendMessage(transcript, true);
     };
-    rec.onerror = () => setListening(false);
+    rec.onerror = (event) => {
+      setListening(false);
+      if (
+        event.error === "not-allowed" ||
+        event.error === "service-not-allowed"
+      ) {
+        showToast(
+          "Microphone permission denied. Allow mic access in your browser.",
+          true
+        );
+      } else if (event.error === "no-speech") {
+        showToast("No speech detected. Please try again.", true);
+      } else {
+        showToast("Voice input could not start. Check your microphone.", true);
+      }
+    };
     rec.onend = () => setListening(false);
     recognitionRef.current = rec;
     setListening(true);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+      showToast("Voice input could not start.", true);
+    }
   };
 
   const startNewThread = () => {
@@ -492,8 +535,7 @@ export function GenieWorkspace() {
 
         {demoMode && (
           <div className="shrink-0 border-b border-stone-200 bg-white px-4 py-1 text-center text-xs text-[#747474]">
-            Basic assistant mode active. Add a Gemini key for full natural
-            conversation.
+            Genie is running in guided assistant mode.
           </div>
         )}
 
@@ -585,6 +627,15 @@ export function GenieWorkspace() {
                   msg.role === "assistant" && idx === messages.length - 1;
                 const isLastThinking =
                   isLastAssistant && sending && !msg.content;
+                const latestCardMsg = [...messages]
+                  .reverse()
+                  .find((m) => (m.restaurants?.length ?? 0) > 0 || (m.dishes?.length ?? 0) > 0);
+                const hasCards =
+                  (msg.restaurants?.length ?? 0) > 0 ||
+                  (msg.dishes?.length ?? 0) > 0;
+                const isLatestCardTurn = latestCardMsg?.id === msg.id;
+                const isExpanded =
+                  isLatestCardTurn || Boolean(expandedCardMsgs[msg.id]);
 
                 return (
                   <motion.div
@@ -605,7 +656,11 @@ export function GenieWorkspace() {
                       }`}
                     >
                       {msg.content ? (
-                        msg.content
+                        msg.role === "assistant" ? (
+                          <MarkdownText content={msg.content} />
+                        ) : (
+                          msg.content
+                        )
                       ) : isLastThinking ? (
                         <TypingDots />
                       ) : (
@@ -613,22 +668,24 @@ export function GenieWorkspace() {
                       )}
                     </div>
 
-                    {msg.traces && msg.traces.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {msg.traces.map((t, tIdx) => (
-                          <span
-                            key={`${msg.id}-t-${tIdx}`}
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                              t.ok
-                                ? "border border-stone-200 bg-white text-[#747474]"
-                                : "border border-red-200 bg-red-50 text-[#D64545]"
-                            }`}
-                          >
-                            {t.summary}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    {msg.traces &&
+                      msg.traces.length > 0 &&
+                      (idx === messages.length - 1 || Boolean(expandedCardMsgs[msg.id])) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {msg.traces.map((t, tIdx) => (
+                            <span
+                              key={`${msg.id}-t-${tIdx}`}
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                                t.ok
+                                  ? "border border-stone-200 bg-white text-[#747474]"
+                                  : "border border-red-200 bg-red-50 text-[#D64545]"
+                              }`}
+                            >
+                              {t.summary}
+                            </span>
+                          ))}
+                        </div>
+                      )}
 
                     {isLastThinking && !msg.restaurants && !msg.dishes && (
                       <div className="w-full">
@@ -636,20 +693,42 @@ export function GenieWorkspace() {
                       </div>
                     )}
 
-                    {(msg.restaurants || msg.dishes) && (
+                    {hasCards && (
                       <div className="w-full">
-                        <ResultCards
-                          restaurants={msg.restaurants}
-                          dishes={msg.dishes}
-                          menuHeader={msg.menuHeader}
-                          cart={cart}
-                          userBudget={user?.budget ?? 500}
-                          onSelectRestaurant={(r) =>
-                            void sendMessage(`Show menu for ${r.name} (${r.id})`)
-                          }
-                          onAddDish={handleAddDish}
-                          onUpdateQty={handleUpdateQty}
-                        />
+                        {!isLatestCardTurn && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedCardMsgs((prev) => ({
+                                ...prev,
+                                [msg.id]: !prev[msg.id],
+                              }))
+                            }
+                            className="mt-2 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#747474] hover:border-[#F26B21] hover:text-[#F26B21]"
+                          >
+                            {isExpanded
+                              ? "Hide previous results"
+                              : `Show previous results (${
+                                  msg.dishes?.length
+                                    ? `${msg.dishes.length} dishes`
+                                    : `${msg.restaurants?.length ?? 0} restaurants`
+                                })`}
+                          </button>
+                        )}
+                        {isExpanded && (
+                          <ResultCards
+                            restaurants={msg.restaurants}
+                            dishes={msg.dishes}
+                            menuHeader={msg.menuHeader}
+                            cart={cart}
+                            userBudget={user?.budget ?? 500}
+                            onSelectRestaurant={(r) =>
+                              void sendMessage(`Show menu for ${r.name} (${r.id})`)
+                            }
+                            onAddDish={handleAddDish}
+                            onUpdateQty={handleUpdateQty}
+                          />
+                        )}
                       </div>
                     )}
                   </motion.div>

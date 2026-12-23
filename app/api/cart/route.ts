@@ -12,7 +12,7 @@ import {
 const cartActionSchema = z.object({
   action: z.enum(["add", "update", "remove", "clear"]),
   dishId: z.string().min(1).optional(),
-  quantity: z.number().int().optional(),
+  quantity: z.number().int().max(50).optional(),
 });
 
 export async function GET(request: Request) {

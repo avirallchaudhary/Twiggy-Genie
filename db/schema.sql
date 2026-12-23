@@ -11,8 +11,19 @@ CREATE TABLE IF NOT EXISTS users (
   diet TEXT NOT NULL DEFAULT 'veg' CHECK (diet IN ('veg', 'jain', 'eggetarian', 'nonveg')),
   allergens TEXT[] NOT NULL DEFAULT '{}',
   budget INTEGER NOT NULL DEFAULT 500,
+  email_verified BOOLEAN NOT NULL DEFAULT TRUE,
+  verification_token TEXT,
+  verification_expires_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_token TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_expires_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_users_verification_token
+  ON users(verification_token)
+  WHERE verification_token IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS carts (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -64,3 +75,13 @@ CREATE TABLE IF NOT EXISTS order_items (
   quantity INTEGER NOT NULL CHECK (quantity > 0),
   PRIMARY KEY (order_id, dish_id)
 );
+
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  reset_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limits_reset_at ON rate_limits(reset_at);

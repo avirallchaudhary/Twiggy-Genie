@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { hashPassword, signToken } from "@/lib/auth";
+import { consumeRateLimit, getClientIp } from "@/lib/rate-limit";
 import { createUser } from "@/lib/store";
 
 const evalTokenSchema = z.object({
@@ -15,7 +16,38 @@ const evalTokenSchema = z.object({
     .max(100000),
 });
 
+function timingSafeSecretEqual(provided: string, expected: string): boolean {
+  const a = crypto.createHash("sha256").update(provided).digest();
+  const b = crypto.createHash("sha256").update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 export async function POST(request: Request) {
+  const expectedSecret = process.env.EVAL_SECRET?.trim();
+  const providedSecret = request.headers.get("x-eval-secret")?.trim() ?? "";
+
+  if (
+    !expectedSecret ||
+    !providedSecret ||
+    !timingSafeSecretEqual(providedSecret, expectedSecret)
+  ) {
+    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  }
+
+  const ip = getClientIp(request);
+  const limit = await consumeRateLimit(`eval:ip:${ip}`, 60, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many requests. Try again in ${limit.retryAfterSeconds} seconds.`,
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSeconds) },
+      }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

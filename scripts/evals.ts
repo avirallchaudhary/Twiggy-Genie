@@ -1,8 +1,15 @@
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { DietType } from "../lib/types.ts";
+
+const require = createRequire(path.join(process.cwd(), "package.json"));
+const { loadEnvConfig } = require("@next/env") as {
+  loadEnvConfig: (dir: string) => void;
+};
+loadEnvConfig(process.cwd());
 
 const BASE_URL = process.env.EVAL_BASE_URL ?? "http://localhost:3000";
 
@@ -136,9 +143,17 @@ const EXTRA_CASES: EvalIntent[] = [
 ];
 
 async function getEvalToken(profile: EvalIntent["profile"]): Promise<string> {
+  const evalSecret = process.env.EVAL_SECRET?.trim();
+  if (!evalSecret) {
+    throw new Error("EVAL_SECRET is missing. Set EVAL_SECRET in .env.local or the environment.");
+  }
+
   const res = await fetch(`${BASE_URL}/api/eval/token`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-eval-secret": evalSecret,
+    },
     body: JSON.stringify({
       diet: profile.diet,
       allergens: profile.allergens,

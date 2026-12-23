@@ -41,7 +41,10 @@ export function DishCard({
   const [shaking, setShaking] = useState(false);
   const [busy, setBusy] = useState(false);
   const isVeg = dish.veg_type === "veg";
-  const eta = dish.eta_minutes ?? dish.prep_minutes + 15;
+  const etaLabel =
+    dish.eta_minutes !== undefined
+      ? `${dish.eta_minutes} min est.`
+      : `${dish.prep_minutes} min prep`;
   const underBudget =
     userBudget !== undefined && !dish.not_orderable && dish.price <= userBudget;
 
@@ -98,7 +101,7 @@ export function DishCard({
           <span className="text-sm font-bold text-[#202020]">
             ₹{dish.price}
           </span>
-          <Badge tone="green">{dish.rating.toFixed(1)} ★</Badge>
+          <Badge tone="green">{dish.rating.toFixed(1)} ★ dish</Badge>
         </div>
 
         <p className="mt-1.5 text-xs text-[#747474]">
@@ -121,12 +124,13 @@ export function DishCard({
       <div className="relative flex w-28 shrink-0 flex-col items-center">
         <div className="relative h-24 w-28 overflow-hidden rounded-xl bg-stone-100 shadow-xs">
           <FoodImage
-            label={`${dish.restaurant_cuisine ?? ""} ${dish.name}`}
+            label={dish.name}
+            fallbackLabel={dish.restaurant_cuisine}
             alt={dish.name}
             sizes="112px"
           />
           <span className="absolute top-1.5 left-1.5 rounded bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-[#202020] shadow-2xs">
-            {eta} MINS
+            {etaLabel}
           </span>
         </div>
 

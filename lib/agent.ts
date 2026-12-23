@@ -1,4 +1,5 @@
 import { getRestaurantById } from "./data.ts";
+import { computeSimulatedStatus } from "./orders.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { listOrders } from "./store.ts";
 import {
@@ -24,7 +25,11 @@ export interface AgentEvent {
 }
 
 const MAX_TOOL_ROUNDS = 8;
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+const GEMINI_TIMEOUT_MS = Math.max(
+  1000,
+  Number(process.env.GEMINI_TIMEOUT_MS) || 15000
+);
 
 interface GeminiPart {
   text?: string;
@@ -62,6 +67,32 @@ function parseBudgetFromText(text: string): number | undefined {
   if (postfix) return Number(postfix[1]);
 
   return undefined;
+}
+
+const KNOWN_ALLERGENS = [
+  "peanut",
+  "tree_nut",
+  "dairy",
+  "gluten",
+  "soy",
+  "egg",
+  "shellfish",
+];
+
+function parseExcludedAllergens(text: string): string[] {
+  const lower = text.toLowerCase();
+  const found: string[] = [];
+  for (const a of KNOWN_ALLERGENS) {
+    const label = a.replace(/_/g, " ");
+    if (
+      new RegExp(`(?:without|no|bina|free\\s+of)\\s+${label}s?`, "i").test(
+        lower
+      )
+    ) {
+      found.push(a);
+    }
+  }
+  return found;
 }
 
 /**
@@ -192,6 +223,40 @@ async function runDemoAgent(
       : String(menu.data.error ?? `Restaurant ${restId} not found.`);
   }
 
+  // View previous orders list
+  if (/\b(previous\s+orders|my\s+orders|order\s+history|pichle\s+order)\b/i.test(lower)) {
+    const orders = await listOrders(user.id);
+    if (orders.length === 0) {
+      return hinglish
+        ? "Aapne abhi tak koi order place nahi kiya hai."
+        : "You have not placed any orders yet.";
+    }
+    const summary = orders
+      .slice(0, 5)
+      .map((o) => `${o.restaurantName} (₹${o.totalAmount}, ${computeSimulatedStatus(o)})`)
+      .join("; ");
+    return hinglish
+      ? `Aapke pichle orders: ${summary}.`
+      : `Your previous orders: ${summary}.`;
+  }
+
+  // Add to cart by explicit dish ID, or ask which dish if ambiguous
+  if (/\badd\b.*\b(cart|dish)\b/i.test(lower)) {
+    const dishIdMatch = /\b(D\d{4})\b/i.exec(lastMsg);
+    if (!dishIdMatch) {
+      return hinglish
+        ? "Kaunsi dish cart me add karni hai? Dish card par ADD dabaye ya dish ka naam batayein."
+        : "Which dish would you like to add to your cart? Tap ADD on any dish card or tell me the dish name.";
+    }
+    const res = await runTool("add_to_cart", {
+      dish_id: dishIdMatch[1].toUpperCase(),
+      quantity: 1,
+    });
+    return res.ok
+      ? res.summary
+      : String(res.data.error ?? "Could not add dish to cart.");
+  }
+
   // Repeat usual order -> use last order's restaurant in the same city, or return honest empty state
   if (/\b(repeat|usual|previous\s+order)\b/i.test(lower)) {
     const orders = await listOrders(user.id);
@@ -230,6 +295,14 @@ async function runDemoAgent(
       lower
     );
   const maxPrice = parseBudgetFromText(lower);
+  const extraAllergens = parseExcludedAllergens(lower);
+  const effectiveUser: UserProfile =
+    extraAllergens.length > 0
+      ? {
+          ...user,
+          allergens: Array.from(new Set([...user.allergens, ...extraAllergens])),
+        }
+      : user;
 
   const vegOnly =
     /\bveg\b/i.test(lower) || user.diet === "veg" || user.diet === "jain";
@@ -269,18 +342,19 @@ async function runDemoAgent(
     } | null = null;
 
     for (const candidate of restaurants) {
-      const inBudget = await executeCoreTool(user, "get_menu", {
+      const inBudget = await executeCoreTool(effectiveUser, "get_menu", {
         restaurant_id: candidate.id,
         max_price: maxPrice,
       });
       const inBudgetDishes =
-        (inBudget.data.dishes as Array<{ price: number }>) ?? [];
-      if (inBudgetDishes.length > 0 && !bestInBudget) {
-        bestInBudget = { restaurant: candidate, dishes: inBudgetDishes };
+        (inBudget.data.dishes as Array<{ price: number; not_orderable?: boolean }>) ?? [];
+      const orderableInBudget = inBudgetDishes.filter((d) => !d.not_orderable);
+      if (orderableInBudget.length > 0 && !bestInBudget) {
+        bestInBudget = { restaurant: candidate, dishes: orderableInBudget };
         break;
       }
 
-      const fullMenu = await executeCoreTool(user, "get_menu", {
+      const fullMenu = await executeCoreTool(effectiveUser, "get_menu", {
         restaurant_id: candidate.id,
       });
       const allDishes =
@@ -303,10 +377,18 @@ async function runDemoAgent(
     }
 
     if (bestInBudget) {
-      const menuRes = await runTool("get_menu", {
+      const menuRes = await executeCoreTool(effectiveUser, "get_menu", {
         restaurant_id: bestInBudget.restaurant.id,
         max_price: maxPrice,
       });
+      emit({
+        type: "tool_result",
+        tool: "get_menu",
+        summary: menuRes.summary,
+        ok: menuRes.ok,
+        data: menuRes.data,
+      });
+      emit({ type: "cards", tool: "get_menu", data: menuRes.data });
       const shown = (menuRes.data.dishes as Array<{ price: number }>) ?? [];
       const cheapest = shown[0]?.price ?? maxPrice;
       const cuisineLabel = cuisineMatch ? ` ${cuisineMatch[1]}` : "";
@@ -323,7 +405,17 @@ async function runDemoAgent(
   }
 
   const chosen = restaurants[0];
-  const menuRes = await runTool("get_menu", { restaurant_id: chosen.id });
+  const menuRes = await executeCoreTool(effectiveUser, "get_menu", {
+    restaurant_id: chosen.id,
+  });
+  emit({
+    type: "tool_result",
+    tool: "get_menu",
+    summary: menuRes.summary,
+    ok: menuRes.ok,
+    data: menuRes.data,
+  });
+  emit({ type: "cards", tool: "get_menu", data: menuRes.data });
   const dishCount = ((menuRes.data.dishes as unknown[]) ?? []).length;
 
   return hinglish
@@ -351,25 +443,32 @@ export async function runAgentTurn(
   const systemPrompt = buildSystemPrompt(user);
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents,
-          tools: [{ functionDeclarations: GEMINI_TOOL_DECLARATIONS }],
-        }),
-      }
-    );
+    let json: GeminiResponse;
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            tools: [{ functionDeclarations: GEMINI_TOOL_DECLARATIONS }],
+          }),
+        }
+      );
 
-    if (!response.ok) {
-      // Fall back to demo mode if Gemini quota/key fails so chat stays usable.
+      if (!response.ok) {
+        // Fall back to demo mode if Gemini quota/key fails so chat stays usable.
+        return runDemoAgent(user, messages, emit);
+      }
+
+      json = (await response.json()) as GeminiResponse;
+    } catch {
       return runDemoAgent(user, messages, emit);
     }
 
-    const json = (await response.json()) as GeminiResponse;
     const parts = json.candidates?.[0]?.content?.parts ?? [];
     const functionCalls = parts.filter((p) => p.functionCall);
 

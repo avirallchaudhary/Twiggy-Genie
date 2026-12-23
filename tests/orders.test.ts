@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { describe, it } from "node:test";
-import { addToCart, clearUserCart } from "../lib/cart.ts";
+import {
+  addToCart,
+  clearUserCart,
+  MAX_CART_ITEM_QUANTITY,
+  updateCartQuantity,
+} from "../lib/cart.ts";
 import { getAllRestaurants, getDishesByRestaurant } from "../lib/data.ts";
 import { cancelOrder, placeOrder, previewOrder } from "../lib/orders.ts";
 import { createUser, getConfirmation, saveConfirmation } from "../lib/store.ts";
@@ -166,6 +171,32 @@ describe("cart and order confirmation flow", () => {
     );
     assert.equal(inTime.ok, true);
     assert.equal(inTime.order?.status, "CANCELLED");
+
+    await clearUserCart(user.id);
+  });
+
+  it("rejects excessive dish quantities on add and update", async () => {
+    const user = await makeTestUser();
+    const { dish } = getOpenRestaurantWithVegDish();
+
+    const tooMany = await addToCart(user, dish.id, MAX_CART_ITEM_QUANTITY + 1);
+    assert.equal(tooMany.ok, false);
+    assert.match(tooMany.error ?? "", /cannot exceed/i);
+
+    const okFirst = await addToCart(user, dish.id, 30);
+    assert.equal(okFirst.ok, true);
+
+    const overflowAdd = await addToCart(user, dish.id, 25);
+    assert.equal(overflowAdd.ok, false);
+    assert.match(overflowAdd.error ?? "", /cannot exceed/i);
+
+    const overflowUpdate = await updateCartQuantity(
+      user,
+      dish.id,
+      MAX_CART_ITEM_QUANTITY + 5
+    );
+    assert.equal(overflowUpdate.ok, false);
+    assert.match(overflowUpdate.error ?? "", /cannot exceed/i);
 
     await clearUserCart(user.id);
   });
