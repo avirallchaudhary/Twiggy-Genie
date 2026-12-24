@@ -23,12 +23,27 @@ export function FoodImage({
   const [loaded, setLoaded] = useState(false);
   const src = getFoodImageSrc(label, fallbackLabel);
 
-  if (failed) {
+  if (!src || failed) {
     return (
       <div
-        className={`flex h-full w-full items-center justify-center bg-gradient-to-br from-orange-100 via-amber-50 to-stone-100 text-xs font-semibold text-orange-700 ${className}`}
+        role="img"
+        aria-label={alt}
+        className={`flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-stone-100 via-orange-50 to-amber-50 p-2 text-center ${className}`}
       >
-        {label.slice(0, 14)}
+        <svg
+          viewBox="0 0 24 24"
+          className="h-6 w-6 text-[#F26B21]/75"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          aria-hidden="true"
+        >
+          <path d="M5 12h14a7 7 0 0 1-14 0Z" />
+          <path d="M9 8.5c0-1 .8-1.5.8-2.5M12 8.5c0-1 .8-1.5.8-2.5M15 8.5c0-1 .8-1.5.8-2.5" strokeLinecap="round" />
+        </svg>
+        <span className="mt-1 line-clamp-1 text-[10px] font-semibold text-stone-600">
+          {label}
+        </span>
       </div>
     );
   }

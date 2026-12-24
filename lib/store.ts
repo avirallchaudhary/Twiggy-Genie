@@ -17,12 +17,14 @@ interface MemoryStore {
   carts: Map<string, Cart>;
   confirmations: Map<string, Confirmation>;
   orders: Map<string, Order>;
+  revokedSessions: Map<string, number>;
 }
 
 const globalForStore = globalThis as typeof globalThis & {
   __twiggyMemoryStore?: MemoryStore;
   __twiggyStoreLogged?: boolean;
   __twiggyPgPool?: Pool;
+  __twiggyRevokedSessionsReady?: boolean;
 };
 
 function getMemoryStore(): MemoryStore {
@@ -33,7 +35,11 @@ function getMemoryStore(): MemoryStore {
       carts: new Map(),
       confirmations: new Map(),
       orders: new Map(),
+      revokedSessions: new Map(),
     };
+  }
+  if (!globalForStore.__twiggyMemoryStore.revokedSessions) {
+    globalForStore.__twiggyMemoryStore.revokedSessions = new Map();
   }
   return globalForStore.__twiggyMemoryStore;
 }
@@ -675,4 +681,68 @@ export async function updateOrderStatus(
     [id, userId, status, cancelledAt]
   );
   return getOrder(id, userId);
+}
+
+async function ensureRevokedSessionsTable(pool: Pool): Promise<void> {
+  if (globalForStore.__twiggyRevokedSessionsReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS revoked_sessions (
+      jti TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_revoked_sessions_expires_at
+      ON revoked_sessions(expires_at);
+  `);
+  globalForStore.__twiggyRevokedSessionsReady = true;
+}
+
+export async function revokeSessionToken(
+  jti: string,
+  userId: string,
+  expiresAtSec: number
+): Promise<void> {
+  const pool = getPool();
+  if (!pool) {
+    const mem = getMemoryStore();
+    const nowMs = Date.now();
+    for (const [k, expMs] of mem.revokedSessions.entries()) {
+      if (expMs <= nowMs) mem.revokedSessions.delete(k);
+    }
+    mem.revokedSessions.set(jti, expiresAtSec * 1000);
+    return;
+  }
+
+  await ensureRevokedSessionsTable(pool);
+  await pool.query(
+    `DELETE FROM revoked_sessions WHERE expires_at < NOW()`
+  );
+  await pool.query(
+    `INSERT INTO revoked_sessions (jti, user_id, expires_at)
+     VALUES ($1, $2, to_timestamp($3))
+     ON CONFLICT (jti) DO NOTHING`,
+    [jti, userId, expiresAtSec]
+  );
+}
+
+export async function isSessionTokenRevoked(jti: string): Promise<boolean> {
+  const pool = getPool();
+  if (!pool) {
+    const mem = getMemoryStore();
+    const expMs = mem.revokedSessions.get(jti);
+    if (!expMs) return false;
+    if (expMs <= Date.now()) {
+      mem.revokedSessions.delete(jti);
+      return false;
+    }
+    return true;
+  }
+
+  await ensureRevokedSessionsTable(pool);
+  const res = await pool.query(
+    `SELECT 1 FROM revoked_sessions WHERE jti = $1 AND expires_at > NOW() LIMIT 1`,
+    [jti]
+  );
+  return (res.rowCount ?? 0) > 0;
 }

@@ -1,20 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { UserProfile } from "@/lib/types";
 import { BrandLogo } from "./BrandLogo";
 import { LocationModal } from "./LocationModal";
-
-const PLACEHOLDERS = [
-  "Search 'masala dosa'",
-  "Search 'biryani'",
-  "Search 'paneer'",
-];
+import { MobileBottomNav } from "./MobileBottomNav";
 
 interface AppHeaderProps {
   user: UserProfile | null;
+  loadingAuth?: boolean;
   city: string;
   cartCount: number;
   cartTotal?: number;
@@ -24,6 +20,7 @@ interface AppHeaderProps {
 
 export function AppHeader({
   user,
+  loadingAuth = false,
   city,
   cartCount,
   cartTotal = 0,
@@ -37,15 +34,7 @@ export function AppHeader({
     value: initialQuery,
   });
   const query = queryDraft.base === initialQuery ? queryDraft.value : initialQuery;
-  const [placeholderIdx, setPlaceholderIdx] = useState(0);
   const [locationOpen, setLocationOpen] = useState(false);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setPlaceholderIdx((i) => (i + 1) % PLACEHOLDERS.length);
-    }, 3000);
-    return () => clearInterval(timer);
-  }, []);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,24 +48,23 @@ export function AppHeader({
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
-            <div className="shrink-0">
-              <BrandLogo />
-            </div>
+      <header className="glass-header sticky top-0 z-30 border-b border-[#E7DFD4]/80">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+            <BrandLogo responsiveCompact />
 
             <button
               type="button"
               onClick={() => setLocationOpen(true)}
-              className="flex min-h-[40px] min-w-0 flex-col justify-center rounded-lg px-1.5 text-left transition-colors hover:bg-[#FAF7F2] sm:px-2.5"
+              aria-label={`Change delivery city, currently ${city}`}
+              className="flex min-h-[44px] shrink-0 flex-col justify-center rounded-xl px-2 text-left transition-colors hover:bg-[#F4EFE6] sm:px-2.5"
             >
-              <span className="whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-[#F26B21] sm:text-[10px]">
+              <span className="whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-[#EA580C] sm:text-[10px]">
                 Deliver to
               </span>
-              <span className="flex items-center gap-1 text-xs font-semibold text-[#202020]">
-                <span className="truncate">{city}</span>
-                <span aria-hidden="true" className="shrink-0 text-[#747474]">
+              <span className="flex items-center gap-1 whitespace-nowrap text-xs font-bold text-[#2C1810]">
+                <span>{city}</span>
+                <span aria-hidden="true" className="text-[#6B5E57]">
                   ▾
                 </span>
               </span>
@@ -85,12 +73,12 @@ export function AppHeader({
 
           <form
             onSubmit={handleSearch}
-            className="hidden max-w-md flex-1 items-center md:flex"
+            className="hidden min-w-0 max-w-[210px] flex-1 items-center md:flex lg:max-w-md"
           >
-            <div className="flex h-10 w-full items-center rounded-xl border border-stone-200 bg-[#FAF7F2] px-3 transition-colors focus-within:border-[#F26B21] focus-within:bg-white">
+            <div className="flex h-10 w-full min-w-0 items-center rounded-full border border-[#E7DFD4] bg-[#FFFDF9]/95 px-3 shadow-2xs transition-colors focus-within:border-[#EA580C] lg:h-11 lg:px-4">
               <svg
                 viewBox="0 0 20 20"
-                className="mr-2 h-4 w-4 shrink-0 text-[#747474]"
+                className="mr-2 h-4 w-4 shrink-0 text-[#6B5E57]"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2"
@@ -105,13 +93,13 @@ export function AppHeader({
                 onChange={(e) =>
                   setQueryDraft({ base: initialQuery, value: e.target.value })
                 }
-                placeholder={PLACEHOLDERS[placeholderIdx]}
+                placeholder="Find a dish or restaurant"
                 aria-label="Search restaurants and dishes"
-                className="w-full bg-transparent text-sm text-[#202020] placeholder:text-[#747474] focus:outline-none"
+                className="min-w-0 w-full bg-transparent text-xs text-[#2C1810] placeholder:text-[#6B5E57] focus:outline-none lg:text-sm"
               />
               <button
                 type="submit"
-                className="ml-2 rounded-lg bg-[#F26B21] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#dc5b16]"
+                className="ml-1.5 shrink-0 rounded-full bg-[#EA580C] px-2.5 py-1 text-xs font-bold text-white transition-colors hover:bg-[#c2410c] lg:ml-2 lg:px-3.5 lg:py-1.5"
               >
                 Go
               </button>
@@ -120,14 +108,14 @@ export function AppHeader({
 
           <nav
             aria-label="Main navigation"
-            className="flex shrink-0 items-center gap-1.5 sm:gap-2"
+            className="flex shrink-0 items-center gap-1 lg:gap-2"
           >
             <Link
               href="/search"
-              className={`hidden min-h-[40px] items-center rounded-lg px-2.5 text-xs font-semibold sm:inline-flex ${
+              className={`hidden min-h-[40px] items-center rounded-full px-2.5 text-xs font-semibold transition-colors md:inline-flex lg:px-3.5 ${
                 pathname === "/search"
-                  ? "bg-orange-50 text-[#F26B21]"
-                  : "text-[#202020] hover:bg-[#FAF7F2]"
+                  ? "bg-[#ECFCCB] text-[#3F6212] ring-1 ring-[#84CC16]/50"
+                  : "text-[#2C1810] hover:bg-[#F4EFE6]"
               }`}
             >
               Search
@@ -135,10 +123,10 @@ export function AppHeader({
 
             <Link
               href="/genie"
-              className={`hidden min-h-[40px] items-center rounded-lg px-2.5 text-xs font-semibold sm:inline-flex ${
+              className={`hidden min-h-[40px] items-center whitespace-nowrap rounded-full px-2.5 text-xs font-semibold transition-colors md:inline-flex lg:px-3.5 ${
                 pathname === "/genie"
-                  ? "bg-orange-50 text-[#F26B21]"
-                  : "text-[#202020] hover:bg-[#FAF7F2]"
+                  ? "bg-violet-100 text-[#7C3AED] ring-1 ring-violet-300"
+                  : "text-[#2C1810] hover:bg-violet-50 hover:text-[#7C3AED]"
               }`}
             >
               Genie AI
@@ -146,41 +134,49 @@ export function AppHeader({
 
             <Link
               href="/orders"
-              className={`hidden min-h-[40px] items-center rounded-lg px-2.5 text-xs font-semibold md:inline-flex ${
+              className={`hidden min-h-[40px] items-center rounded-full px-2.5 text-xs font-semibold transition-colors md:inline-flex lg:px-3.5 ${
                 pathname.startsWith("/orders")
-                  ? "bg-orange-50 text-[#F26B21]"
-                  : "text-[#202020] hover:bg-[#FAF7F2]"
+                  ? "bg-[#ECFCCB] text-[#3F6212] ring-1 ring-[#84CC16]/50"
+                  : "text-[#2C1810] hover:bg-[#F4EFE6]"
               }`}
             >
-              My Orders
+              Orders
             </Link>
 
             <Link
               href="/cart"
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-colors ${
-                cartCount > 0
-                  ? "bg-[#F26B21] text-white hover:bg-[#dc5b16]"
-                  : "bg-[#FAF7F2] text-[#202020] hover:bg-stone-200"
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition-colors md:min-h-[40px] ${
+                !loadingAuth && cartCount > 0
+                  ? "bg-[#EA580C] text-white hover:bg-[#c2410c]"
+                  : "border border-[#E7DFD4] bg-[#FFFDF9] text-[#2C1810] hover:bg-[#F4EFE6]"
               }`}
             >
               <span>Cart</span>
-              <span>({cartCount})</span>
-              {cartCount > 0 && cartTotal > 0 && (
-                <span className="hidden sm:inline">· ₹{cartTotal}</span>
+              {loadingAuth ? (
+                <span className="inline-block h-3.5 w-6 animate-pulse rounded bg-stone-200" />
+              ) : (
+                <>
+                  <span>({cartCount})</span>
+                  {cartCount > 0 && cartTotal > 0 && (
+                    <span className="hidden sm:inline">· ₹{cartTotal}</span>
+                  )}
+                </>
               )}
             </Link>
 
             <Link
               href="/account"
-              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors md:min-h-[40px] ${
                 pathname === "/account"
-                  ? "border-[#F26B21] bg-orange-50 text-[#F26B21]"
-                  : "border-stone-200 bg-white text-[#202020] hover:border-stone-300"
+                  ? "border-[#84CC16] bg-[#ECFCCB] text-[#3F6212]"
+                  : "border-[#E7DFD4] bg-[#FFFDF9] text-[#2C1810] hover:border-[#D6CDC2]"
               }`}
             >
-              {user ? (
+              {loadingAuth ? (
+                <span className="inline-block h-3.5 w-12 animate-pulse rounded bg-stone-200" />
+              ) : user ? (
                 <>
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#202020] text-[10px] font-bold text-white">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#2C1810] text-[10px] font-bold text-[#FBF8F3]">
                     {(user.name || user.email || "U")[0].toUpperCase()}
                   </span>
                   <span className="hidden sm:inline">
@@ -193,35 +189,9 @@ export function AppHeader({
             </Link>
           </nav>
         </div>
-
-        <nav
-          aria-label="Mobile navigation"
-          className="flex items-center justify-around border-t border-stone-100 bg-white px-2 py-1.5 sm:hidden"
-        >
-          {[
-            { href: "/", label: "Home", active: pathname === "/" },
-            { href: "/search", label: "Search", active: pathname === "/search" },
-            { href: "/genie", label: "Genie AI", active: pathname === "/genie" },
-            {
-              href: "/orders",
-              label: "My Orders",
-              active: pathname.startsWith("/orders"),
-            },
-          ].map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                item.active
-                  ? "bg-orange-50 text-[#F26B21]"
-                  : "text-[#57534e] hover:text-[#202020]"
-              }`}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
       </header>
+
+      <MobileBottomNav />
 
       {locationOpen && (
         <LocationModal

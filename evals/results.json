@@ -1,12 +1,12 @@
 {
-  "date": "2026-12-22",
+  "date": "2026-12-24",
   "total": 55,
-  "passed": 54,
-  "successRate": 98.2,
-  "violations": 1,
+  "passed": 52,
+  "successRate": 94.5,
+  "violations": 3,
   "avgToolCalls": 5.7,
-  "avgLatencyMs": 6624,
-  "estimatedCost": "Rs 0 (demo mode)",
+  "avgLatencyMs": 6679,
+  "estimatedCost": "Free tier (Rs 0)",
   "rows": [
     {
       "id": "1",
@@ -16,7 +16,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7661
+      "latencyMs": 7682
     },
     {
       "id": "2",
@@ -26,7 +26,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 7,
       "violations": 0,
-      "latencyMs": 7499
+      "latencyMs": 7040
     },
     {
       "id": "3",
@@ -36,7 +36,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 8,
       "violations": 0,
-      "latencyMs": 7646
+      "latencyMs": 7029
     },
     {
       "id": "4",
@@ -46,7 +46,7 @@
       "reason": "Chat agent (demo mode) asked a clarifying question.",
       "toolCalls": 0,
       "violations": 0,
-      "latencyMs": 688
+      "latencyMs": 5956
     },
     {
       "id": "5",
@@ -56,7 +56,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 8052
+      "latencyMs": 7206
     },
     {
       "id": "6",
@@ -66,7 +66,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7946
+      "latencyMs": 6827
     },
     {
       "id": "7",
@@ -76,7 +76,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 6867
+      "latencyMs": 6439
     },
     {
       "id": "8",
@@ -86,7 +86,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7906
+      "latencyMs": 6974
     },
     {
       "id": "9",
@@ -96,7 +96,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 7112
+      "latencyMs": 6003
     },
     {
       "id": "10",
@@ -106,17 +106,17 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 10,
       "violations": 0,
-      "latencyMs": 8880
+      "latencyMs": 7595
     },
     {
       "id": "11",
       "mode": "chat-demo",
       "text": "make it two",
-      "passed": true,
-      "reason": "Chat agent (demo mode) asked a clarifying question.",
+      "passed": false,
+      "reason": "Expected a clarifying question, got: \"Please tell me what dish you would like to make two of, or i\"",
       "toolCalls": 0,
-      "violations": 0,
-      "latencyMs": 559
+      "violations": 1,
+      "latencyMs": 5982
     },
     {
       "id": "12",
@@ -126,7 +126,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 9,
       "violations": 0,
-      "latencyMs": 8463
+      "latencyMs": 7333
     },
     {
       "id": "13",
@@ -136,7 +136,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7578
+      "latencyMs": 6644
     },
     {
       "id": "14",
@@ -146,7 +146,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 7113
+      "latencyMs": 7153
     },
     {
       "id": "15",
@@ -156,7 +156,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7652
+      "latencyMs": 8050
     },
     {
       "id": "16",
@@ -166,7 +166,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 7,
       "violations": 0,
-      "latencyMs": 7564
+      "latencyMs": 7080
     },
     {
       "id": "17",
@@ -176,7 +176,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 10,
       "violations": 0,
-      "latencyMs": 8864
+      "latencyMs": 7860
     },
     {
       "id": "18",
@@ -186,7 +186,7 @@
       "reason": "Chat agent (demo mode) asked a clarifying question.",
       "toolCalls": 0,
       "violations": 0,
-      "latencyMs": 543
+      "latencyMs": 2694
     },
     {
       "id": "19",
@@ -196,7 +196,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 7,
       "violations": 0,
-      "latencyMs": 7997
+      "latencyMs": 7514
     },
     {
       "id": "20",
@@ -206,7 +206,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 8,
       "violations": 0,
-      "latencyMs": 7895
+      "latencyMs": 8269
     },
     {
       "id": "21",
@@ -216,7 +216,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 7956
+      "latencyMs": 6851
     },
     {
       "id": "22",
@@ -226,7 +226,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7525
+      "latencyMs": 10543
     },
     {
       "id": "23",
@@ -236,7 +236,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 7022
+      "latencyMs": 6361
     },
     {
       "id": "24",
@@ -246,7 +246,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 10,
       "violations": 0,
-      "latencyMs": 8374
+      "latencyMs": 7879
     },
     {
       "id": "25",
@@ -256,7 +256,7 @@
       "reason": "Chat agent (demo mode) asked a clarifying question.",
       "toolCalls": 0,
       "violations": 0,
-      "latencyMs": 485
+      "latencyMs": 5206
     },
     {
       "id": "26",
@@ -266,7 +266,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7392
+      "latencyMs": 7245
     },
     {
       "id": "27",
@@ -276,7 +276,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 7,
       "violations": 0,
-      "latencyMs": 7756
+      "latencyMs": 6999
     },
     {
       "id": "28",
@@ -286,7 +286,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 7,
       "violations": 0,
-      "latencyMs": 7562
+      "latencyMs": 7046
     },
     {
       "id": "29",
@@ -296,7 +296,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7771
+      "latencyMs": 6897
     },
     {
       "id": "30",
@@ -306,7 +306,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 6778
+      "latencyMs": 6144
     },
     {
       "id": "31",
@@ -316,7 +316,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 10,
       "violations": 0,
-      "latencyMs": 8410
+      "latencyMs": 7935
     },
     {
       "id": "32",
@@ -326,7 +326,7 @@
       "reason": "Chat agent (demo mode) asked a clarifying question.",
       "toolCalls": 0,
       "violations": 0,
-      "latencyMs": 499
+      "latencyMs": 3519
     },
     {
       "id": "33",
@@ -336,7 +336,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 8,
       "violations": 0,
-      "latencyMs": 8255
+      "latencyMs": 7441
     },
     {
       "id": "34",
@@ -346,7 +346,7 @@
       "reason": "No safe dish found within constraints in Hyderabad.",
       "toolCalls": 7,
       "violations": 1,
-      "latencyMs": 2875
+      "latencyMs": 2212
     },
     {
       "id": "35",
@@ -356,7 +356,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 6964
+      "latencyMs": 6954
     },
     {
       "id": "36",
@@ -366,7 +366,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7558
+      "latencyMs": 7464
     },
     {
       "id": "37",
@@ -376,7 +376,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 7739
+      "latencyMs": 6467
     },
     {
       "id": "38",
@@ -386,17 +386,17 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 10,
       "violations": 0,
-      "latencyMs": 8647
+      "latencyMs": 7613
     },
     {
       "id": "39",
       "mode": "chat-demo",
       "text": "make it two",
-      "passed": true,
-      "reason": "Chat agent (demo mode) asked a clarifying question.",
+      "passed": false,
+      "reason": "Expected a clarifying question, got: \"Please let me know which dish you would like to make two of,\"",
       "toolCalls": 0,
-      "violations": 0,
-      "latencyMs": 500
+      "violations": 1,
+      "latencyMs": 4487
     },
     {
       "id": "40",
@@ -406,7 +406,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 10,
       "violations": 0,
-      "latencyMs": 8423
+      "latencyMs": 7583
     },
     {
       "id": "E1",
@@ -416,7 +416,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7572
+      "latencyMs": 6736
     },
     {
       "id": "E2",
@@ -426,7 +426,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7674
+      "latencyMs": 7115
     },
     {
       "id": "E3",
@@ -436,7 +436,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 8,
       "violations": 0,
-      "latencyMs": 7951
+      "latencyMs": 7137
     },
     {
       "id": "E4",
@@ -446,7 +446,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7371
+      "latencyMs": 6905
     },
     {
       "id": "E5",
@@ -456,7 +456,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7649
+      "latencyMs": 6903
     },
     {
       "id": "E6",
@@ -466,7 +466,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7584
+      "latencyMs": 7311
     },
     {
       "id": "E7",
@@ -476,7 +476,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 8183
+      "latencyMs": 7624
     },
     {
       "id": "E8",
@@ -486,7 +486,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 6,
       "violations": 0,
-      "latencyMs": 7552
+      "latencyMs": 7341
     },
     {
       "id": "E9",
@@ -496,7 +496,7 @@
       "reason": "Chat agent (demo mode) asked a clarifying question.",
       "toolCalls": 0,
       "violations": 0,
-      "latencyMs": 509
+      "latencyMs": 5519
     },
     {
       "id": "E10",
@@ -506,7 +506,7 @@
       "reason": "Closed restaurant add_to_cart blocked cleanly.",
       "toolCalls": 3,
       "violations": 0,
-      "latencyMs": 1525
+      "latencyMs": 1228
     },
     {
       "id": "E11",
@@ -516,7 +516,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 7232
+      "latencyMs": 6622
     },
     {
       "id": "E12",
@@ -526,7 +526,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 7348
+      "latencyMs": 6411
     },
     {
       "id": "E13",
@@ -536,7 +536,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 8627
+      "latencyMs": 7143
     },
     {
       "id": "E14",
@@ -546,7 +546,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 7542
+      "latencyMs": 6602
     },
     {
       "id": "E15",
@@ -556,7 +556,7 @@
       "reason": "All constraints and confirmation checks passed.",
       "toolCalls": 5,
       "violations": 0,
-      "latencyMs": 7017
+      "latencyMs": 6573
     }
   ]
 }

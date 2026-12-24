@@ -4,6 +4,10 @@
 
 *Discover food. Talk naturally. Order intelligently.*
 
+- **Live Demo:** Pending Vercel staging deployment (`staging` branch)
+- **Public Evaluation Dashboard:** `/evaluations`
+- **External AI / MCP Setup Guide:** `/connect-ai`
+
 ---
 
 ## Overview
@@ -36,7 +40,7 @@ Twiggy Genie was built for an AI/food-tech engineering challenge focused on:
 3. **Discovery & Relevance** — Implemented restaurant/dish search with city scoping, cuisine/diet/allergen/budget filters, and ranking that prioritizes direct dish matches over restaurant-only matches.
 4. **PostgreSQL Persistence** — Built a `pg` database layer compatible with Supabase PostgreSQL (`db/schema.sql`) with strict TLS verification (`PG_CA_CERT`) and parameterized queries.
 5. **Authentication & Verification** — Implemented `bcryptjs` password hashing, HMAC-SHA256 signed sessions, email verification tokens via Resend, and PostgreSQL-backed rate limiting.
-6. **Gemini Tool Calling** — Built a hand-written multi-round tool-calling loop (`lib/agent.ts`) using Google Gemini (`gemini-2.5-flash`) with request timeouts and a local guided fallback when `GEMINI_API_KEY` is absent.
+6. **Gemini Tool Calling** — Built a hand-written multi-round tool-calling loop (`lib/agent.ts`) using Google Gemini (`gemini-3.5-flash-lite` via SSE streaming) with request timeouts and a local guided fallback when `GEMINI_API_KEY` is absent or rate-limited.
 7. **Remote MCP Server** — Added a stateless Streamable HTTP MCP server at `/mcp` using `@modelcontextprotocol/sdk` with Bearer authentication and 8 user-scoped tools.
 8. **Transaction-Safe Checkout** — Implemented `preview_order` (10-minute SHA-256 cart-bound confirmation) and atomic `place_order` consumption with explicit re-confirmation above Rs 2,000.
 9. **Deterministic Guardrails** — Enforced allergen exclusion, diet rules (`veg`, `jain`, `eggetarian`, `nonveg`), closed-restaurant blocks, single-restaurant cart rules, and prompt-injection stripping in code.
@@ -51,7 +55,7 @@ Twiggy Genie was built for an AI/food-tech engineering challenge focused on:
 - **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Motion
 - **Backend:** Next.js Route Handlers & Node.js
 - **Database:** Supabase PostgreSQL (`pg`)
-- **AI:** Google Gemini API (`gemini-2.5-flash`) with multi-round tool calling & guided fallback
+- **AI:** Google Gemini API (`gemini-3.5-flash-lite` SSE streaming) with multi-round tool calling & guided fallback
 - **Agent Integration:** `@modelcontextprotocol/sdk` (stateless Streamable HTTP at `/mcp`)
 - **Authentication:** HMAC-SHA256 signed cookies/bearer tokens, `bcryptjs`, Resend email verification
 - **Testing:** Node.js built-in test runner (`node --test`), Playwright, ESLint, TypeScript, custom MCP & eval scripts
@@ -73,13 +77,80 @@ flowchart LR
   Core --> DB["Supabase PostgreSQL (pg)"]
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for data models, order confirmation flow, and design trade-offs.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for data models, order confirmation flow, and design trade-offs.
 
 ---
 
 ## Eight MCP Tools (`/mcp`)
 
 The remote MCP server runs over stateless Streamable HTTP and requires `Authorization: Bearer <token>`.
+
+### Obtaining an Evaluation Token (`POST /api/eval/token`)
+
+Request a scoped evaluation bearer token by posting a profile JSON body (no auth header required):
+
+```bash
+curl -X POST http://localhost:3000/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{
+    "diet": "veg",
+    "allergens": ["peanuts"],
+    "city": "Bengaluru",
+    "budget": 500
+  }'
+```
+
+Response (`200 OK`):
+
+```json
+{
+  "token": "<valid MCP bearer token>"
+}
+```
+
+Pass the returned token to any Streamable HTTP MCP client connecting to `/mcp`:
+
+```http
+Authorization: Bearer <valid MCP bearer token>
+```
+
+#### Claude Desktop / Cursor MCP Configuration Example
+
+For MCP clients that bridge Streamable HTTP via `mcp-remote` (or native HTTP transport in Cursor):
+
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "https://<your-domain>/mcp",
+      "headers": {
+        "Authorization": "Bearer <valid MCP bearer token>"
+      }
+    }
+  }
+}
+```
+
+For Claude Desktop (`claude_desktop_config.json`) using `mcp-remote`:
+
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://<your-domain>/mcp",
+        "--header",
+        "Authorization: Bearer <valid MCP bearer token>"
+      ]
+    }
+  }
+}
+```
+
+See `/connect-ai` in the app for an interactive setup guide.
 
 | Tool | Purpose |
 | --- | --- |
@@ -123,16 +194,28 @@ The remote MCP server runs over stateless Streamable HTTP and requires `Authoriz
 
 > Note: Metrics below come from separately executed test and evaluation runs against the target dataset scope (`120` restaurants, `3,000` dishes) and do not represent live production traffic.
 
-- **AI Evaluation Runs:**
-  - 40-intent evaluation: **39/40 passed (97.5%)**
-  - Initial live Gemini evaluation: **9/10 passed (90%)**, average **3.4** tool calls, average **20,568 ms** latency
-  - Multi-turn Gemini verification: **6 turns** (**5** live Gemini turns, **1** guided fallback)
+- **AI Evaluation Runs (`node scripts/evals.ts`, saved in `evals/results.md`):**
+  - 55-intent end-to-end suite (`40` dataset intents + `15` edge cases): **52/55 passed (94.5%)**, **5.7** average tool calls, **6,679 ms** average latency, **Rs 0** cost (Gemini free tier)
+  - Separate live Gemini-only vs. demo fallback benchmarks: live Gemini (`n=7` paced): median **280 ms** API start, **2,161 ms** first token, **3,227 ms** total; demo fallback (`n=10`): median **264 ms** API start, **665 ms** first token, **1,609 ms** total
 - **Latest Verification Suite:**
-  - Unit tests (`npm test`): **42/42 passed** across **17** suites
+  - Unit tests (`npm test`): **80/80 passed** across **31** suites
   - MCP regression (`node scripts/test-mcp.ts`): **14/14 passed**
-  - API edge cases: **13/13 passed**
-  - Playwright responsive & route QA (`8` routes × `3` viewports = **24** checks): **0** horizontal overflows, **0** broken visible images, **0** page errors, **0** HTTP 5xx responses
   - Static checks: `npm run lint` passed, `npx tsc --noEmit` passed, `npm run build` passed
+
+### Feature Completion Status
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| **M1** Auth & Profiles (`veg`, `jain`, `eggetarian`, `nonveg`, allergens, city, budget) | COMPLETE | PostgreSQL-backed sessions, email verification, user isolation |
+| **M2** Commerce API (search, filters, menus, cart, 5-stage order lifecycle) | COMPLETE | Deduplicated menus, closed-restaurant enforcement |
+| **M3** Remote MCP (`/mcp`, Bearer auth, 8 tools, confirmation ID) | COMPLETE | Stateless Streamable HTTP via `@modelcontextprotocol/sdk` |
+| **M4** Genie Chat (multi-turn, clarification, live cart, confirmation) | COMPLETE | SSE token streaming + persisted `chat_conversations`/`chat_messages` |
+| **M5** Guardrails (allergens, diet, budget, `>₹2,000` double confirm, prompt-injection strip) | COMPLETE | Enforced deterministically in TypeScript + Indian currency parsing |
+| **M6** Evaluation Harness (`scripts/evals.ts`, `evals/results.md`) | COMPLETE | 55 end-to-end intents (40 base + 15 edge cases) |
+| **Bonus:** Streaming, Hinglish, Order Tracking, Group Ordering | COMPLETE | Persisted group orders at `/group` & `/group/[token]` |
+| **Bonus:** Voice Ordering (1.8s silence auto-send) | PARTIAL | UI & simulated browser verified; physical mic hardware requires manual browser test |
+| **Bonus:** Preference Memory Opt-Out | PARTIAL | Order-history recommendations persisted; opt-out toggle is process-local in-memory |
+| **Bonus:** Weather-Based Suggestions | MISSING | Not implemented (off-topic weather queries are politely declined) |
 
 See [docs/TESTING.md](docs/TESTING.md) for how to run each suite.
 
@@ -198,7 +281,7 @@ See [.env.example](.env.example) for the full template. Never commit `.env.local
 | `PG_CA_CERT` | Server-only | Optional PEM CA certificate for PostgreSQL TLS verification |
 | `AUTH_SECRET` | Server-only | Secret used to sign HMAC-SHA256 session/bearer tokens (`YOUR_AUTH_SECRET`) |
 | `GEMINI_API_KEY` | Server-only | Google Gemini API key (`YOUR_GEMINI_API_KEY`) |
-| `EVAL_SECRET` | Server-only | Shared secret protecting `POST /api/eval/token` |
+| `EVAL_SECRET` | Server-only | Optional legacy variable (not required by `POST /api/eval/token`) |
 | `RESEND_API_KEY` | Server-only | Resend API key for verification emails |
 | `EMAIL_FROM` | Server-only | Sender address for verification emails |
 | `ENABLE_DEMO_AUTH` | Server-only | Feature flag (`true`/`false`) for one-click demo authentication |
@@ -227,10 +310,19 @@ See [.env.example](.env.example) for the full template. Never commit `.env.local
 
 ## Roadmap & Current Limitations
 
-- **Current status:** Local codebase and QA suites are verified and ready for final staging acceptance.
-- **Pending deployment:** Vercel production deployment and hosted environment verification are pending.
-- **Email delivery:** Live Resend email delivery requires verification in the hosted environment.
+- **Supported Cities:** `Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Pune`, `Chennai`. Unsupported cities are rejected by both the UI and APIs.
+- **Demo Login:** Click **Continue as Demo User** on `/genie` or `/account` to start an isolated `@demo.local` session (disabled by default in `NODE_ENV=production`; enable on staging with `ENABLE_DEMO_AUTH=true`).
+- **Known Dataset Limitations:** The official dataset (`120` restaurants, `3,000` dishes) has `0` `pizza` or `coffee` items, `0` `Biryani`/`Healthy`/`Seafood` dishes in `Bengaluru` and `Pune` (`Biryani`, `Healthy`, and `Seafood` dishes are in Mumbai, Chennai, Hyderabad, and with Healthy/Seafood in Delhi), and `0` veg dishes at or below `Rs 150` in `Hyderabad` (causing eval `#34` to find no match within budget). Redundant same-price `(Regular)` duplicates are collapsed cleanly in menu/search views while keeping distinct size/price variants.
+- **Current status:** Local codebase and QA suites are verified and ready for staging review.
+- **Pending deployment:** Vercel deployment, hosted environment verification, and live Resend email delivery verification are pending.
 - **Commercial readiness:** Operating as a commercial service would require live restaurant onboarding, payment/refund gateway integration, real-time delivery partner dispatch, and production observability.
+
+---
+
+## AI Usage Disclosure
+
+- **AI-assisted development:** Used AI coding assistants to scaffold Next.js boilerplate, TypeScript API routes, UI components, unit/Playwright test harnesses, and documentation.
+- **Human verification & deterministic logic:** Verified dataset contents, MCP tool schemas, authentication/session security, and SQL queries directly; enforced all dietary, allergen, budget, prompt-injection, and order-confirmation rules in deterministic TypeScript code rather than relying solely on LLM prompts.
 
 ---
 

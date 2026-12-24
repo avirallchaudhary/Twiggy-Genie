@@ -1,9 +1,22 @@
 import { NextResponse } from "next/server";
-import { searchRestaurants } from "@/lib/search";
+import { isSupportedCity, searchRestaurants, SUPPORTED_CITIES } from "@/lib/search";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const city = searchParams.get("city")?.trim() || "Bengaluru";
+
+  if (!isSupportedCity(city)) {
+    return NextResponse.json(
+      {
+        error: `Unsupported city "${city}". Supported cities: ${SUPPORTED_CITIES.join(", ")}.`,
+        supportedCity: false,
+        supportedCities: SUPPORTED_CITIES,
+        restaurants: [],
+      },
+      { status: 400 }
+    );
+  }
+
   const restaurants = searchRestaurants({ city, openOnly: true })
     .slice(0, 6)
     .map((r) => ({
@@ -17,5 +30,5 @@ export async function GET(request: Request) {
       eta_minutes: r.estimatedTravelMinutes,
     }));
 
-  return NextResponse.json({ restaurants });
+  return NextResponse.json({ supportedCity: true, restaurants });
 }

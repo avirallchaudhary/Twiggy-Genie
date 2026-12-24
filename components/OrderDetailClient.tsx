@@ -42,11 +42,11 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
   useEffect(() => {
     (async () => {
       try {
-        const pRes = await fetch("/api/profile");
-        if (!pRes.ok) return;
-        const pJson = (await pRes.json()) as { user?: UserProfile };
-        if (!pJson.user) return;
-        setUser(pJson.user);
+        const sRes = await fetch("/api/session");
+        if (!sRes.ok) return;
+        const sJson = (await sRes.json()) as { user?: UserProfile | null };
+        if (!sJson.user) return;
+        setUser(sJson.user);
         const [, cRes] = await Promise.all([
           fetchOrder(),
           fetch("/api/cart"),
@@ -106,7 +106,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
     : -1;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF7F2] text-[#202020]">
+    <div className="flex min-h-screen flex-col bg-[#FBF8F3] text-[#2C1810]">
       <AppHeader
         user={user}
         city={user?.city ?? "Bengaluru"}
@@ -120,39 +120,47 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
         <Link
           href="/orders"
-          className="text-xs font-semibold text-[#747474] hover:text-[#F26B21]"
+          className="text-xs font-semibold text-[#6B5E57] hover:text-[#EA580C]"
         >
           ‹ Back to My Orders
         </Link>
 
         {loading ? (
-          <div className="mt-4 h-56 animate-pulse rounded-2xl border border-stone-200 bg-white" />
+          <div className="mt-4 space-y-3">
+            <h1 className="text-xl font-extrabold text-[#2C1810]">
+              Loading order details
+            </h1>
+            <div className="h-56 animate-pulse rounded-2xl border border-[#E7DFD4] bg-[#FFFDF9]" />
+          </div>
         ) : !user ? (
-          <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-6 text-center">
-            <p className="text-sm text-[#747474]">
-              Sign in to track this order.
-            </p>
+          <div className="mt-4 rounded-2xl border border-[#E7DFD4] bg-[#FFFDF9] p-6 text-center shadow-2xs">
+            <h1 className="text-xl font-extrabold text-[#2C1810]">
+              Sign in to track this order
+            </h1>
             <Link
               href={`/account?next=/orders/${orderId}`}
-              className="mt-4 inline-flex min-h-[44px] items-center rounded-xl bg-[#F26B21] px-5 text-sm font-bold text-white"
+              className="mt-4 inline-flex min-h-[44px] items-center rounded-full bg-[#EA580C] px-6 text-sm font-bold text-white"
             >
               Sign in
             </Link>
           </div>
         ) : !order ? (
-          <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-6 text-center">
-            <p className="text-sm text-[#D64545]">
+          <div className="mt-4 rounded-2xl border border-[#E7DFD4] bg-[#FFFDF9] p-6 text-center shadow-2xs">
+            <h1 className="text-xl font-extrabold text-[#2C1810]">
+              Order unavailable
+            </h1>
+            <p className="mt-2 text-sm text-[#D64545]">
               {error ?? "Order not found."}
             </p>
           </div>
         ) : (
-          <div className="mt-4 space-y-5 rounded-2xl border border-stone-200 bg-white p-6 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
+          <div className="mt-4 space-y-5 rounded-2xl border border-[#E7DFD4] bg-[#FFFDF9] p-6 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7DFD4] pb-4">
               <div>
-                <h1 className="text-xl font-extrabold text-[#202020]">
+                <h1 className="text-xl font-extrabold text-[#2C1810]">
                   {order.restaurantName}
                 </h1>
-                <p className="mt-0.5 text-xs text-[#747474]">
+                <p className="mt-0.5 text-xs text-[#6B5E57]">
                   Order ID: {order.id}
                 </p>
               </div>
@@ -171,9 +179,9 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
 
             {order.status !== "CANCELLED" ? (
               <div className="space-y-3 py-2">
-                <div className="relative h-2 w-full rounded-full bg-stone-200">
+                <div className="relative h-2 w-full rounded-full bg-[#E7DFD4]">
                   <motion.div
-                    className="h-2 rounded-full bg-[#F26B21]"
+                    className="h-2 rounded-full bg-[#EA580C]"
                     animate={{
                       width: `${Math.max(0, activeIdx) * 25}%`,
                     }}
@@ -185,7 +193,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
                     <div
                       key={step.status}
                       className={`text-center font-semibold ${
-                        idx <= activeIdx ? "text-[#202020]" : "text-[#747474]"
+                        idx <= activeIdx ? "text-[#2C1810]" : "text-[#6B5E57]"
                       }`}
                     >
                       {step.label}
@@ -203,7 +211,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
               </p>
             )}
 
-            <div className="space-y-2 border-y border-stone-200 py-4 text-sm">
+            <div className="space-y-2 border-y border-[#E7DFD4] py-4 text-sm">
               {order.items.map((item) => (
                 <div key={item.dishId} className="flex justify-between">
                   <span>
@@ -216,7 +224,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
               ))}
               <div className="flex justify-between pt-2 text-base font-extrabold">
                 <span>Total</span>
-                <span>₹{order.totalAmount}</span>
+                <span className="text-[#EA580C]">₹{order.totalAmount}</span>
               </div>
             </div>
 
@@ -231,7 +239,7 @@ export function OrderDetailClient({ orderId }: { orderId: string }) {
                 type="button"
                 disabled={cancelling}
                 onClick={() => void handleCancel()}
-                className="min-h-[44px] w-full rounded-xl border border-[#D64545] bg-white text-sm font-bold text-[#D64545] hover:bg-red-50 disabled:opacity-50"
+                className="min-h-[44px] w-full rounded-full border border-[#D64545] bg-white text-sm font-bold text-[#D64545] hover:bg-red-50 disabled:opacity-50"
               >
                 {cancelling ? "Cancelling..." : "Cancel order"}
               </button>

@@ -143,16 +143,10 @@ const EXTRA_CASES: EvalIntent[] = [
 ];
 
 async function getEvalToken(profile: EvalIntent["profile"]): Promise<string> {
-  const evalSecret = process.env.EVAL_SECRET?.trim();
-  if (!evalSecret) {
-    throw new Error("EVAL_SECRET is missing. Set EVAL_SECRET in .env.local or the environment.");
-  }
-
   const res = await fetch(`${BASE_URL}/api/eval/token`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "x-eval-secret": evalSecret,
     },
     body: JSON.stringify({
       diet: profile.diet,

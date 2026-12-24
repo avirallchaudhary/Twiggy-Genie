@@ -1,4 +1,5 @@
 import { addToCart, viewCart } from "./cart.ts";
+import { normalizeSupportedCity, SUPPORTED_CITIES } from "./cities.ts";
 import { getDishById, getRestaurantById } from "./data.ts";
 import {
   checkBudget,
@@ -27,8 +28,26 @@ export async function executeCoreTool(
 ): Promise<ToolExecutionResult> {
   switch (name) {
     case "search_restaurants": {
+      const rawCity =
+        typeof args.city === "string" ? args.city.trim() : undefined;
+      let normalizedCity: string | undefined;
+      if (rawCity) {
+        const norm = normalizeSupportedCity(rawCity);
+        if (!norm) {
+          return {
+            ok: false,
+            summary: `Unsupported city: ${rawCity}`,
+            data: {
+              error: `City "${rawCity}" is not supported. Supported cities are: ${SUPPORTED_CITIES.join(", ")}.`,
+              restaurants: [],
+            },
+          };
+        }
+        normalizedCity = norm;
+      }
+
       const results = searchRestaurants({
-        city: typeof args.city === "string" ? args.city : undefined,
+        city: normalizedCity,
         cuisine: typeof args.cuisine === "string" ? args.cuisine : undefined,
         vegOnly: typeof args.veg_only === "boolean" ? args.veg_only : undefined,
         maxPriceBand:

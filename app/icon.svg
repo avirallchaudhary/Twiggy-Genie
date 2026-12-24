@@ -1,15 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#131921" />
-  <circle cx="32" cy="32" r="20" fill="#f97316" />
-  <text
-    x="32"
-    y="39"
-    text-anchor="middle"
-    font-family="Arial, sans-serif"
-    font-size="22"
-    font-weight="700"
-    fill="#ffffff"
-  >
-    TG
-  </text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="9" fill="#F26B21" />
+  <path d="M9 17.5h14a7 7 0 0 1-14 0Z" fill="#FFFFFF" />
+  <path
+    d="M12.5 13c0-1.4 1-2 1-3.2M16 13c0-1.4 1-2 1-3.2M19.5 13c0-1.4 1-2 1-3.2"
+    stroke="#FFFFFF"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    fill="none"
+  />
 </svg>

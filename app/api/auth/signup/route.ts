@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { hashPassword, stripPasswordHash } from "@/lib/auth";
+import { isSupportedCity, normalizeSupportedCity, SUPPORTED_CITIES } from "@/lib/cities";
 import { getCanonicalAppOrigin, sendVerificationEmail } from "@/lib/email";
 import { consumeRateLimit, getClientIp } from "@/lib/rate-limit";
 import { createUser, findUserByEmail } from "@/lib/store";
@@ -14,7 +15,16 @@ const signupSchema = z.object({
     .max(128, "Password is too long."),
   name: z.string().trim().max(100).default(""),
   address: z.string().trim().max(300).default(""),
-  city: z.string().trim().min(1).max(60).default("Bengaluru"),
+  city: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .default("Bengaluru")
+    .refine((c) => isSupportedCity(c), {
+      message: `Unsupported city. Supported cities: ${SUPPORTED_CITIES.join(", ")}.`,
+    })
+    .transform((c) => normalizeSupportedCity(c) ?? "Bengaluru"),
   diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).default("veg"),
   allergens: z.array(z.string().trim().min(1)).default([]),
   budget: z.number().int().positive().max(100000).default(500),

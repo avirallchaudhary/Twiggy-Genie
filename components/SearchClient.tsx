@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getCollectionById } from "@/lib/collections";
 import type { Cart, UserProfile } from "@/lib/types";
@@ -8,7 +8,9 @@ import { AppFooter } from "./AppFooter";
 import { AppHeader } from "./AppHeader";
 import { BudgetDrawer } from "./BudgetDrawer";
 import { DishCard, type DishCardData } from "./DishCard";
+import { groupDishVariants } from "./dish-variants";
 import { RestaurantCard, type RestaurantCardData } from "./RestaurantCard";
+import { addDishWithAuth, type SearchSessionResult } from "./search-auth";
 
 const ALLERGENS = [
   "peanut",
@@ -36,7 +38,10 @@ export function SearchClient() {
   const searchParams = useSearchParams();
 
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [loadingAuth, setLoadingAuth] = useState(true);
   const [cart, setCart] = useState<Cart | null>(null);
+  const sessionPromiseRef = useRef<Promise<SearchSessionResult> | null>(null);
+  const inFlightAddRef = useRef<Set<string>>(new Set());
 
   const urlCity = searchParams.get("city") || user?.city || "Bengaluru";
   const urlQuery = searchParams.get("q") || "";
@@ -56,6 +61,7 @@ export function SearchClient() {
   const urlMinRating = searchParams.get("minRating") || "";
   const urlMaxSpice = searchParams.get("maxSpice") || "";
   const urlMaxEta = searchParams.get("maxEta") || "";
+  const urlSort = searchParams.get("sort") || "relevance";
   const urlAllergens = searchParams.get("excludeAllergens");
   const excludeAllergens = urlAllergens
     ? urlAllergens.split(",").map((s) => s.trim()).filter(Boolean)
@@ -89,6 +95,7 @@ export function SearchClient() {
   if (urlMinRating) requestParams.set("minRating", urlMinRating);
   if (urlMaxSpice) requestParams.set("maxSpice", urlMaxSpice);
   if (urlMaxEta) requestParams.set("maxEta", urlMaxEta);
+  if (urlSort && urlSort !== "relevance") requestParams.set("sort", urlSort);
   if (excludeAllergensKey) {
     requestParams.set("excludeAllergens", excludeAllergensKey);
   }
@@ -113,22 +120,41 @@ export function SearchClient() {
     setTimeout(() => setToast((c) => (c === msg ? null : c)), 3000);
   };
 
-  useEffect(() => {
-    (async () => {
-      const pRes = await fetch("/api/profile");
-      if (pRes.ok) {
-        const json = (await pRes.json()) as { user?: UserProfile };
-        if (json.user) {
-          setUser(json.user);
-          const cRes = await fetch("/api/cart");
-          if (cRes.ok) {
-            const cJson = (await cRes.json()) as { cart?: Cart };
-            if (cJson.cart) setCart(cJson.cart);
-          }
+  const resolveSession = useCallback((): Promise<SearchSessionResult> => {
+    if (sessionPromiseRef.current) return sessionPromiseRef.current;
+
+    const promise = (async (): Promise<SearchSessionResult> => {
+      try {
+        const sRes = await fetch("/api/session");
+        if (!sRes.ok) {
+          return { ok: false, user: null, cart: null };
         }
+        const json = (await sRes.json()) as {
+          user?: UserProfile | null;
+          cart?: Cart | null;
+        };
+        const resolvedUser = json.user ?? null;
+        const resolvedCart = json.cart ?? null;
+        if (resolvedUser) {
+          setUser(resolvedUser);
+          if (resolvedCart) setCart(resolvedCart);
+        }
+        return { ok: true, user: resolvedUser, cart: resolvedCart };
+      } catch {
+        return { ok: false, user: null, cart: null };
+      } finally {
+        setLoadingAuth(false);
+        sessionPromiseRef.current = null;
       }
     })();
+
+    sessionPromiseRef.current = promise;
+    return promise;
   }, []);
+
+  useEffect(() => {
+    void resolveSession();
+  }, [resolveSession]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -167,22 +193,42 @@ export function SearchClient() {
   }, [requestKey]);
 
   const handleAddDish = async (dish: DishCardData) => {
-    if (!user) {
-      router.push("/account?next=/search");
-      return;
-    }
-    const res = await fetch("/api/cart", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "add", dishId: dish.id, quantity: 1 }),
+    await addDishWithAuth({
+      dish,
+      user,
+      loadingAuth,
+      inFlightDishIds: inFlightAddRef.current,
+      getDishId: (d) => d.id,
+      resolveSession,
+      onAuthenticated: (resolvedUser, resolvedCart) => {
+        setUser(resolvedUser);
+        if (resolvedCart) setCart(resolvedCart);
+      },
+      onRequireAuth: () => {
+        router.push("/account?next=/search");
+      },
+      onSessionError: () => {
+        showToast("Could not verify your session. Please try again.");
+      },
+      onAdd: async (targetDish) => {
+        const res = await fetch("/api/cart", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "add",
+            dishId: targetDish.id,
+            quantity: 1,
+          }),
+        });
+        const json = (await res.json()) as { cart?: Cart; error?: string };
+        if (!res.ok || !json.cart) {
+          showToast(json.error ?? "Could not add dish.");
+          return;
+        }
+        setCart(json.cart);
+        showToast(`Added ${targetDish.name} to cart.`);
+      },
     });
-    const json = (await res.json()) as { cart?: Cart; error?: string };
-    if (!res.ok || !json.cart) {
-      showToast(json.error ?? "Could not add dish.");
-      return;
-    }
-    setCart(json.cart);
-    showToast(`Added ${dish.name} to cart.`);
   };
 
   const handleUpdateQty = async (dishId: string, quantity: number) => {
@@ -201,11 +247,13 @@ export function SearchClient() {
 
   const cartCount =
     cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const groupedDishes = groupDishVariants(dishes);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF7F2] text-[#202020]">
+    <div className="flex min-h-screen flex-col bg-[#FBF8F3] text-[#2C1810]">
       <AppHeader
         user={user}
+        loadingAuth={loadingAuth}
         city={urlCity}
         cartCount={cartCount}
         cartTotal={cart?.subtotal ?? 0}
@@ -223,6 +271,7 @@ export function SearchClient() {
       )}
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
+        <h1 className="sr-only">Search food in {urlCity}</h1>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#747474]">
           <div className="flex items-center gap-2">
             <button
@@ -370,6 +419,23 @@ export function SearchClient() {
               <option value="45">Under 45 min</option>
             </select>
 
+            <select
+              value={urlSort}
+              onChange={(e) =>
+                updateFilters({
+                  sort: e.target.value === "relevance" ? undefined : e.target.value,
+                })
+              }
+              aria-label="Sort results"
+              className="min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-medium"
+            >
+              <option value="relevance">Sort: Relevance</option>
+              <option value="price_asc">Price: Low to High</option>
+              <option value="price_desc">Price: High to Low</option>
+              <option value="rating_desc">Rating: High to Low</option>
+              <option value="eta_asc">Fastest Delivery</option>
+            </select>
+
             <button
               type="button"
               onClick={() =>
@@ -399,8 +465,36 @@ export function SearchClient() {
             </button>
           </div>
 
+          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-[#E7DFD4] bg-[#FBF8F3] px-3 py-2 text-xs">
+            <label
+              htmlFor="search-budget-slider"
+              className="font-semibold text-[#2C1810]"
+            >
+              Exact budget:
+            </label>
+            <input
+              id="search-budget-slider"
+              type="range"
+              min={100}
+              max={2000}
+              step={50}
+              value={urlMaxPrice ?? 2000}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                updateFilters({
+                  maxPrice: val >= 2000 ? undefined : String(val),
+                });
+              }}
+              aria-label="Exact budget slider"
+              className="h-2 w-44 accent-[#EA580C]"
+            />
+            <span className="font-bold text-[#EA580C]">
+              {urlMaxPrice !== undefined ? `≤ ₹${urlMaxPrice}` : "Any price"}
+            </span>
+          </div>
+
           <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="font-semibold text-[#747474]">
+            <span className="font-semibold text-[#6B5E57]">
               Exclude allergens:
             </span>
             {ALLERGENS.map((a) => {
@@ -436,11 +530,11 @@ export function SearchClient() {
         {!supportedCity ? (
           <div className="mt-6 rounded-xl border border-stone-200 bg-white p-6 text-center">
             <h2 className="text-base font-bold text-[#202020]">
-              No restaurant data for {urlCity}
+              {urlCity} is not a supported city yet
             </h2>
             <p className="mt-1 text-sm text-[#747474]">
-              Please choose Bengaluru, Mumbai, Delhi, Hyderabad, Pune, or
-              Chennai from the location selector.
+              Supported cities: Bengaluru, Mumbai, Delhi, Hyderabad, Pune, and
+              Chennai.
             </p>
           </div>
         ) : error ? (
@@ -461,11 +555,14 @@ export function SearchClient() {
             <h2 className="text-base font-bold text-[#202020]">
               {urlMaxPrice !== undefined
                 ? `No dishes available within ₹${urlMaxPrice}. Try increasing your budget.`
-                : "No matching restaurants or dishes found."}
+                : urlCuisine
+                  ? `No ${urlCuisine} restaurants or dishes found in ${urlCity}.`
+                  : "No matching restaurants or dishes found."}
             </h2>
             <p className="mt-1 text-xs text-[#747474]">
-              Adjust your filters or clear search to explore all dishes in{" "}
-              {urlCity}.
+              {urlCuisine && !urlQuery && urlMaxPrice === undefined
+                ? `The current ${urlCity} dataset does not include ${urlCuisine} listings. Try switching cities or clearing the cuisine filter.`
+                : `Adjust your filters or clear search to explore all dishes in ${urlCity}.`}
             </p>
           </div>
         ) : (
@@ -477,23 +574,25 @@ export function SearchClient() {
               </div>
             )}
 
-            {dishes.length > 0 && (
+            {groupedDishes.length > 0 && (
               <section>
-                <h2 className="text-base font-bold text-[#202020]">
+                <h2 className="text-base font-bold text-[#2C1810]">
                   {totalDishes > dishes.length
-                    ? `Showing ${dishes.length} of ${totalDishes} dishes`
-                    : `Dishes (${dishes.length})`}
+                    ? `Showing ${groupedDishes.length} of ${totalDishes} dishes`
+                    : `Dishes (${groupedDishes.length})`}
                   {urlMaxPrice !== undefined ? ` · ₹${urlMaxPrice} or less` : ""}
                 </h2>
-                <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  {dishes.map((d) => (
+                <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {groupedDishes.map((entry) => (
                     <DishCard
-                      key={d.id}
-                      dish={d}
+                      key={entry.dish.id}
+                      dish={entry.dish}
+                      variants={entry.variants}
                       qty={
-                        cart?.items.find((i) => i.dishId === d.id)?.quantity ??
-                        0
+                        cart?.items.find((i) => i.dishId === entry.dish.id)
+                          ?.quantity ?? 0
                       }
+                      cartItems={cart?.items}
                       userBudget={urlMaxPrice ?? user?.budget}
                       onAdd={handleAddDish}
                       onUpdateQty={handleUpdateQty}
@@ -505,19 +604,17 @@ export function SearchClient() {
 
             {restaurants.length > 0 && !urlRestaurantId && (
               <section>
-                <h2 className="text-base font-bold text-[#202020]">
+                <h2 className="text-base font-bold text-[#2C1810]">
                   {totalRestaurants > restaurants.length
                     ? `Showing ${restaurants.length} of ${totalRestaurants} restaurants`
                     : `Restaurants (${restaurants.length})`}
                 </h2>
-                <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {restaurants.map((r) => (
                     <RestaurantCard
                       key={r.id}
                       restaurant={r}
-                      onClick={(picked) =>
-                        updateFilters({ restaurantId: picked.id })
-                      }
+                      href={`/restaurants/${encodeURIComponent(r.id)}`}
                     />
                   ))}
                 </div>

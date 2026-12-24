@@ -1,12 +1,22 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthenticatedUser } from "@/lib/auth";
+import { isSupportedCity, normalizeSupportedCity, SUPPORTED_CITIES } from "@/lib/cities";
 import { updateUserProfile } from "@/lib/store";
 
 const updateProfileSchema = z.object({
   name: z.string().trim().max(100).optional(),
   address: z.string().trim().max(300).optional(),
-  city: z.string().trim().min(1).max(60).optional(),
+  city: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .refine((c) => isSupportedCity(c), {
+      message: `Unsupported city. Supported cities: ${SUPPORTED_CITIES.join(", ")}.`,
+    })
+    .transform((c) => normalizeSupportedCity(c) ?? c)
+    .optional(),
   diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]).optional(),
   allergens: z.array(z.string().trim().min(1)).optional(),
   budget: z.number().int().positive().max(100000).optional(),

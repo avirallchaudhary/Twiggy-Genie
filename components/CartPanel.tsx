@@ -2,17 +2,21 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import type { ValidationCheckItem } from "@/lib/orders";
 import type { Cart, Order, OrderStatus } from "@/lib/types";
 import { FoodImage } from "./ui/FoodImage";
+import { ValidationChecklist } from "./ValidationChecklist";
 
 interface PreviewData {
-  confirmationId: string;
-  expiresAt: string;
+  confirmationId?: string;
+  expiresAt?: string;
   restaurantName: string | null;
   items: Cart["items"];
   totalAmount: number;
   requiresReconfirm: boolean;
   warning: string | null;
+  validationChecks?: ValidationCheckItem[];
+  blockedError?: string | null;
 }
 
 const ORDER_STEPS: OrderStatus[] = [
@@ -127,6 +131,16 @@ export function CartPanel({
       });
       const json = (await res.json()) as PreviewData & { error?: string };
       if (!res.ok) {
+        if (json.validationChecks && json.items) {
+          setReconfirmChecked(false);
+          setPreview({
+            ...json,
+            requiresReconfirm: Boolean(json.requiresReconfirm),
+            warning: json.warning ?? null,
+            blockedError: json.error ?? "Order failed safety validation.",
+          });
+          return;
+        }
         onToast(json.error ?? "Could not preview order.", true);
         return;
       }
@@ -138,7 +152,7 @@ export function CartPanel({
   };
 
   const handlePlaceOrder = async () => {
-    if (!preview) return;
+    if (!preview || !preview.confirmationId) return;
     setBusy(true);
     try {
       const res = await fetch("/api/orders", {
@@ -430,13 +444,21 @@ export function CartPanel({
                 </span>
               </div>
 
+              <ValidationChecklist checks={preview.validationChecks} />
+
+              {preview.blockedError && (
+                <p className="mt-2 rounded bg-red-50 px-2.5 py-1.5 text-xs font-medium text-[#D64545]">
+                  {preview.blockedError}
+                </p>
+              )}
+
               {preview.warning && (
                 <p className="mt-2 rounded bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
                   {preview.warning}
                 </p>
               )}
 
-              {preview.requiresReconfirm && (
+              {preview.requiresReconfirm && !preview.blockedError && (
                 <label className="mt-3 flex min-h-[44px] items-center gap-2 text-xs text-zinc-800">
                   <input
                     type="checkbox"
@@ -460,7 +482,10 @@ export function CartPanel({
                 <motion.button
                   type="button"
                   disabled={
-                    busy || (preview.requiresReconfirm && !reconfirmChecked)
+                    busy ||
+                    Boolean(preview.blockedError) ||
+                    !preview.confirmationId ||
+                    (preview.requiresReconfirm && !reconfirmChecked)
                   }
                   whileTap={{ scale: 0.97 }}
                   onClick={handlePlaceOrder}

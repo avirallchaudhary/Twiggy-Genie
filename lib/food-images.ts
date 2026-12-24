@@ -1,31 +1,42 @@
 /**
- * Maps a dish name (and optional fallback restaurant cuisine) to a local food
- * photograph under /images/food/. Dish-name category always takes priority over
- * restaurant cuisine so a dessert at a Biryani restaurant still shows desserts.
+ * Maps a dish name (and optional fallback restaurant cuisine) to a verified
+ * local food photograph under /images/food/, or returns null so FoodImage
+ * renders a neutral fallback instead of an unrelated photo (e.g. Gulab Jamun
+ * for Rasmalai, or Pani Puri for Kathi Roll).
  */
 function matchCategoryImage(label: string): string | null {
   const lower = label.toLowerCase();
 
+  // Dishes without a matching local photograph must use the neutral fallback.
   if (
-    lower.includes("dessert") ||
-    lower.includes("sweet") ||
-    lower.includes("jamun") ||
-    lower.includes("halwa") ||
-    lower.includes("kheer") ||
-    lower.includes("chikki") ||
-    lower.includes("cake") ||
     lower.includes("rasmalai") ||
+    lower.includes("brownie") ||
+    lower.includes("chikki") ||
+    lower.includes("kathi") ||
     lower.includes("custard") ||
-    lower.includes("brownie")
+    lower.includes("halwa") ||
+    lower.includes("kheer")
   ) {
+    return null;
+  }
+
+  if (lower.includes("gulab") || lower.includes("jamun") || lower === "desserts") {
     return "/images/food/desserts.jpg";
   }
-  if (
-    lower.includes("biryani") ||
-    lower.includes("pulao") ||
-    lower.includes("jeera rice")
-  ) {
+  if (lower.includes("biryani") || lower.includes("pulao")) {
     return "/images/food/biryani.jpg";
+  }
+  if (
+    lower.includes("pani puri") ||
+    lower.includes("golgappa") ||
+    lower.includes("puchka") ||
+    lower.includes("dabeli") ||
+    lower.includes("bhel") ||
+    lower.includes("vada pav") ||
+    lower.includes("pav bhaji") ||
+    lower === "street food"
+  ) {
+    return "/images/food/street-food.jpg";
   }
   if (
     lower.includes("south") ||
@@ -49,18 +60,6 @@ function matchCategoryImage(label: string): string | null {
     lower.includes("spring roll")
   ) {
     return "/images/food/chinese.jpg";
-  }
-  if (
-    lower.includes("street") ||
-    lower.includes("chaat") ||
-    lower.includes("puri") ||
-    lower.includes("samosa") ||
-    lower.includes("vada pav") ||
-    lower.includes("pav bhaji") ||
-    lower.includes("dabeli") ||
-    lower.includes("kathi")
-  ) {
-    return "/images/food/street-food.jpg";
   }
   if (
     lower.includes("healthy") ||
@@ -98,14 +97,36 @@ function matchCategoryImage(label: string): string | null {
   return null;
 }
 
-export function getFoodImageSrc(label: string, fallbackLabel?: string): string {
+const NO_PHOTO_DISHES = [
+  "rasmalai",
+  "brownie",
+  "chikki",
+  "kathi",
+  "custard",
+  "halwa",
+  "kheer",
+  "samosa",
+  "tikki",
+  "kachori",
+  "chettinad",
+  "crab",
+];
+
+export function getFoodImageSrc(
+  label: string,
+  fallbackLabel?: string
+): string | null {
+  const lower = label.toLowerCase();
+  if (NO_PHOTO_DISHES.some((term) => lower.includes(term))) {
+    return null;
+  }
+
   const primary = matchCategoryImage(label);
   if (primary) return primary;
 
   if (fallbackLabel) {
-    const fallback = matchCategoryImage(fallbackLabel);
-    if (fallback) return fallback;
+    return matchCategoryImage(fallbackLabel);
   }
 
-  return "/images/food/north-indian.jpg";
+  return null;
 }

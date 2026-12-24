@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { SUPPORTED_CITIES } from "@/lib/cities";
@@ -8,8 +8,67 @@ import type { DietType, Order, UserProfile } from "@/lib/types";
 import { getSafeRedirectPath } from "@/lib/url";
 import { AppFooter } from "./AppFooter";
 import { AppHeader } from "./AppHeader";
+import {
+  getFavouritesServerSnapshot,
+  loadFavouriteRestaurantIds,
+  subscribeFavourites,
+  toggleFavouriteRestaurantId,
+} from "./dish-variants";
 import { ResendVerificationForm } from "./ResendVerificationForm";
 import { Badge } from "./ui/Badge";
+
+function SavedRestaurantsBlock() {
+  const favIds = useSyncExternalStore(
+    subscribeFavourites,
+    loadFavouriteRestaurantIds,
+    getFavouritesServerSnapshot
+  );
+
+  return (
+    <div className="rounded-2xl border border-[#E7DFD4] bg-[#FBF8F3] p-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#6B5E57]">
+          Saved restaurants ({favIds.length})
+        </p>
+        <Link
+          href="/search"
+          className="text-xs font-semibold text-[#EA580C] hover:underline"
+        >
+          Discover more ›
+        </Link>
+      </div>
+      {favIds.length === 0 ? (
+        <p className="mt-1.5 text-xs text-[#6B5E57]">
+          Tap the heart on any restaurant card to save it here.
+        </p>
+      ) : (
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          {favIds.map((id) => (
+            <span
+              key={id}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7DFD4] bg-[#FFFDF9] px-3 py-1 text-xs font-semibold text-[#2C1810]"
+            >
+              <Link
+                href={`/restaurants/${encodeURIComponent(id)}`}
+                className="hover:text-[#EA580C]"
+              >
+                {id}
+              </Link>
+              <button
+                type="button"
+                aria-label={`Remove saved restaurant ${id}`}
+                onClick={() => toggleFavouriteRestaurantId(id)}
+                className="text-[#6B5E57] hover:text-[#D64545]"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const DIETS: DietType[] = ["veg", "jain", "eggetarian", "nonveg"];
 const ALLERGENS = [
@@ -64,9 +123,9 @@ export function AccountClient() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch("/api/profile");
+        const res = await fetch("/api/session");
         if (res.ok) {
-          const json = (await res.json()) as { user?: UserProfile };
+          const json = (await res.json()) as { user?: UserProfile | null };
           if (json.user) {
             applyUser(json.user);
             const oRes = await fetch("/api/orders");
@@ -157,11 +216,42 @@ export function AccountClient() {
     }
   };
 
+  const handleDemoLogin = async () => {
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await fetch("/api/auth/demo", { method: "POST" });
+      const json = (await res.json()) as { user?: UserProfile; error?: string };
+      if (!res.ok || !json.user) {
+        setError(json.error ?? "Demo login is unavailable.");
+        return;
+      }
+      applyUser(json.user);
+      if (nextPath !== "/account") {
+        router.push(nextPath);
+      }
+    } catch {
+      setError("Network error while starting demo session.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSignOut = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    setUser(null);
-    setOrders([]);
-    router.refresh();
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) {
+        setError("Could not sign out. Please try again.");
+        return;
+      }
+      setUser(null);
+      setOrders([]);
+      router.push("/");
+      router.refresh();
+    } catch {
+      setError("Network error while signing out.");
+    }
   };
 
   const completionFields = [name, address, city, diet].filter(
@@ -189,7 +279,10 @@ export function AccountClient() {
           ‹ Back to Home
         </Link>
         {loading ? (
-          <div className="h-64 animate-pulse rounded-2xl border border-stone-200 bg-white" />
+          <div className="space-y-3">
+            <h1 className="sr-only">Account</h1>
+            <div className="h-64 animate-pulse rounded-2xl border border-stone-200 bg-white" />
+          </div>
         ) : !user ? (
           <div className="mx-auto max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-xs">
             <h1 className="text-xl font-extrabold text-[#202020]">
@@ -292,6 +385,16 @@ export function AccountClient() {
             {authMode === "login" && (
               <ResendVerificationForm defaultEmail={email} />
             )}
+            <div className="mt-4 border-t border-stone-200 pt-4">
+              <button
+                type="button"
+                onClick={() => void handleDemoLogin()}
+                disabled={saving}
+                className="min-h-[44px] w-full rounded-xl border border-stone-300 bg-[#FAF7F2] text-sm font-semibold text-[#202020] hover:border-[#F26B21] disabled:opacity-50"
+              >
+                {saving ? "Please wait..." : "Continue as Demo User"}
+              </button>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
@@ -382,23 +485,25 @@ export function AccountClient() {
                   <div className="flex flex-wrap gap-2.5">
                     <Link
                       href="/search"
-                      className="inline-flex min-h-[42px] items-center rounded-xl bg-[#F26B21] px-4 text-xs font-bold text-white"
+                      className="inline-flex min-h-[42px] items-center rounded-full bg-[#EA580C] px-4 text-xs font-bold text-white"
                     >
                       Browse food
                     </Link>
                     <Link
                       href="/genie"
-                      className="inline-flex min-h-[42px] items-center rounded-xl bg-[#202020] px-4 text-xs font-bold text-white"
+                      className="inline-flex min-h-[42px] items-center rounded-full bg-[#7C3AED] px-4 text-xs font-bold text-white"
                     >
                       Open Genie AI
                     </Link>
                     <Link
                       href="/orders"
-                      className="inline-flex min-h-[42px] items-center rounded-xl border border-stone-300 px-4 text-xs font-semibold text-[#202020]"
+                      className="inline-flex min-h-[42px] items-center rounded-full border border-[#E7DFD4] px-4 text-xs font-semibold text-[#2C1810]"
                     >
                       View all orders ({orders.length})
                     </Link>
                   </div>
+
+                  <SavedRestaurantsBlock />
                 </div>
               )}
 
@@ -464,13 +569,23 @@ export function AccountClient() {
                           </select>
                         </label>
                         <label className="text-xs font-semibold">
-                          Default budget cap (₹)
+                          Default budget cap (₹{budget})
+                          <input
+                            type="range"
+                            min={100}
+                            max={5000}
+                            step={50}
+                            value={Math.min(5000, Math.max(100, Number(budget) || 500))}
+                            onChange={(e) => setBudget(e.target.value)}
+                            aria-label="Default budget slider"
+                            className="mt-2 block h-2 w-full accent-[#EA580C]"
+                          />
                           <input
                             type="number"
                             min={50}
                             value={budget}
                             onChange={(e) => setBudget(e.target.value)}
-                            className="mt-1 block min-h-[44px] w-full rounded-xl border border-stone-300 px-3 text-sm"
+                            className="mt-2 block min-h-[44px] w-full rounded-xl border border-stone-300 px-3 text-sm"
                           />
                         </label>
                       </div>
@@ -521,9 +636,9 @@ export function AccountClient() {
               {tab === "orders" && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-base font-bold text-[#202020]">
-                      Recent orders
-                    </h2>
+                    <h1 className="text-xl font-extrabold text-[#2C1810]">
+                      My Orders
+                    </h1>
                     <Link
                       href="/orders"
                       className="text-xs font-bold text-[#F26B21] hover:underline"

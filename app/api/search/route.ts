@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth";
-import { checkDishAllowed, sanitizeRestaurantDescription } from "@/lib/guardrails";
+import {
+  checkDishAllowed,
+  hasAllergenConflict,
+  sanitizeRestaurantDescription,
+} from "@/lib/guardrails";
 import {
   isSupportedCity,
   searchDishes,
@@ -33,11 +37,22 @@ export async function GET(request: Request) {
     vegParam === "veg" || vegParam === "egg" || vegParam === "nonveg"
       ? vegParam
       : undefined;
+  const sortParam = searchParams.get("sort");
+  const sort =
+    sortParam === "price_asc" ||
+    sortParam === "price_desc" ||
+    sortParam === "rating_desc" ||
+    sortParam === "eta_asc"
+      ? sortParam
+      : "relevance";
 
   const allergensParam = searchParams.get("excludeAllergens");
-  const excludeAllergens = allergensParam
+  const paramAllergens = allergensParam
     ? allergensParam.split(",").map((s) => s.trim()).filter(Boolean)
-    : user?.allergens ?? [];
+    : [];
+  const excludeAllergens = Array.from(
+    new Set([...(user?.allergens ?? []), ...paramAllergens])
+  );
 
   if (!isSupportedCity(city)) {
     return NextResponse.json({
@@ -87,9 +102,12 @@ export async function GET(request: Request) {
     maxSpiceLevel,
     excludeAllergens,
     maxEtaMinutes,
+    sort,
   });
 
-  const rawDishes = allDishes.slice(0, 40);
+  const rawDishes = allDishes
+    .filter((d) => !user || !hasAllergenConflict(d, user.allergens))
+    .slice(0, 40);
 
   const dishes = rawDishes.map((d) => {
     const check = user ? checkDishAllowed(d, user) : { allowed: true as const };

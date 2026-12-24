@@ -25,6 +25,8 @@ export async function GET(request: Request) {
     cart: result.cart,
     warning: result.warning ?? null,
     requiresReconfirm: Boolean(result.requiresReconfirm),
+    validationChecks: result.validationChecks ?? [],
+    blockedError: result.blockedError ?? null,
   });
 }
 

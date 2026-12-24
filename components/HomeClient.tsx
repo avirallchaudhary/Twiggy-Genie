@@ -10,12 +10,14 @@ import { AppHeader } from "./AppHeader";
 import { BudgetDrawer } from "./BudgetDrawer";
 import { CuisineCarousel } from "./CuisineCarousel";
 import { DishCard, type DishCardData } from "./DishCard";
+import { groupDishVariants } from "./dish-variants";
 import { RestaurantCard, type RestaurantCardData } from "./RestaurantCard";
 import { FoodImage } from "./ui/FoodImage";
 
 export function HomeClient() {
   const router = useRouter();
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [loadingAuth, setLoadingAuth] = useState(true);
   const [city, setCity] = useState("Bengaluru");
   const [cart, setCart] = useState<Cart | null>(null);
 
@@ -69,15 +71,22 @@ export function HomeClient() {
   useEffect(() => {
     (async () => {
       let activeCity = "Bengaluru";
-      const profileRes = await fetch("/api/profile");
-      if (profileRes.ok) {
-        const json = (await profileRes.json()) as { user?: UserProfile };
-        if (json.user) {
-          setUser(json.user);
-          activeCity = json.user.city;
-          setCity(activeCity);
-          await loadCart();
+      try {
+        const sessionRes = await fetch("/api/session");
+        if (sessionRes.ok) {
+          const json = (await sessionRes.json()) as {
+            user?: UserProfile | null;
+            cart?: Cart | null;
+          };
+          if (json.user) {
+            setUser(json.user);
+            activeCity = json.user.city;
+            setCity(activeCity);
+            if (json.cart) setCart(json.cart);
+          }
         }
+      } finally {
+        setLoadingAuth(false);
       }
       await loadCityFeed(activeCity);
     })();
@@ -121,11 +130,13 @@ export function HomeClient() {
 
   const cartCount =
     cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const groupedDishes = groupDishVariants(dishes);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF7F2] text-[#202020]">
+    <div className="flex min-h-screen flex-col bg-[#FBF8F3] text-[#2C1810]">
       <AppHeader
         user={user}
+        loadingAuth={loadingAuth}
         city={city}
         cartCount={cartCount}
         cartTotal={cart?.subtotal ?? 0}
@@ -137,22 +148,25 @@ export function HomeClient() {
       />
 
       {toast && (
-        <div className="fixed top-20 right-4 z-50 max-w-sm rounded-xl bg-[#202020] px-4 py-2.5 text-xs font-medium text-white shadow-lg">
+        <div className="fixed top-20 right-4 z-50 max-w-sm rounded-2xl bg-[#2C1810] px-4 py-2.5 text-xs font-medium text-[#FBF8F3] shadow-lg">
           {toast}
         </div>
       )}
 
       <main className="flex-1">
-        <section className="bg-white px-4 py-10 sm:py-14">
+        <section className="bg-[#2C1810] px-4 py-10 text-[#FBF8F3] sm:py-14">
           <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#F26B21]">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#FB923C]">
                 Smart food discovery in {city}
               </p>
-              <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-[#202020] sm:text-4xl">
+              <h1 className="mt-2 hidden text-3xl font-extrabold tracking-tight text-[#FFFDF9] sm:block sm:text-4xl">
                 Order food that fits your diet, allergies, and budget.
               </h1>
-              <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#747474] sm:text-base">
+              <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-[#FFFDF9] sm:hidden">
+                What are you craving today?
+              </h1>
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#E7DFD4] sm:text-base">
                 Browse verified menus, filter by exact price, or talk to Genie
                 AI in English and Hinglish. Every dish is checked on the server
                 before it reaches your cart.
@@ -175,12 +189,12 @@ export function HomeClient() {
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder="Search dishes or restaurants (e.g. dosa, biryani)"
-                  className="min-h-[46px] flex-1 rounded-xl border border-stone-300 bg-[#FAF7F2] px-4 text-sm text-[#202020] placeholder:text-[#747474] focus:border-[#F26B21] focus:bg-white focus:outline-none"
+                  className="min-h-[46px] flex-1 rounded-full border border-white/15 bg-[#FFFDF9] px-4 text-sm text-[#2C1810] placeholder:text-[#6B5E57] focus:border-[#EA580C] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setBudgetOpen(true)}
-                  className="min-h-[46px] rounded-xl border border-stone-300 bg-white px-4 text-xs font-bold text-[#202020] hover:border-[#F26B21]"
+                  className="min-h-[46px] rounded-full border border-white/20 bg-white/10 px-5 text-xs font-bold text-[#FFFDF9] backdrop-blur-xs transition-colors hover:border-[#FB923C] hover:bg-white/15"
                 >
                   {selectedBudget !== undefined
                     ? `Budget: ≤ ₹${selectedBudget}`
@@ -188,28 +202,28 @@ export function HomeClient() {
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[46px] rounded-xl bg-[#F26B21] px-6 text-sm font-bold text-white hover:bg-[#dc5b16]"
+                  className="min-h-[46px] rounded-full bg-[#EA580C] px-7 text-sm font-bold text-white transition-colors hover:bg-[#c2410c]"
                 >
                   Search
                 </button>
               </form>
 
-              <div className="mt-4 flex flex-wrap items-center gap-3">
+              <div className="mt-4 flex flex-wrap items-center gap-2.5">
                 <Link
                   href="/genie"
-                  className="inline-flex min-h-[42px] items-center rounded-xl bg-[#202020] px-4 text-xs font-bold text-white hover:bg-stone-800"
+                  className="inline-flex min-h-[44px] items-center rounded-full bg-[#7C3AED] px-5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#6D28D9]"
                 >
                   Open Genie AI Workspace ›
                 </Link>
                 <Link
                   href={`/search?city=${encodeURIComponent(city)}&vegType=veg`}
-                  className="inline-flex min-h-[42px] items-center rounded-xl border border-stone-200 bg-[#FAF7F2] px-3.5 text-xs font-semibold text-[#202020] hover:border-[#F26B21]"
+                  className="inline-flex min-h-[44px] items-center rounded-full border border-white/20 bg-white/10 px-4 text-xs font-semibold text-[#FBF8F3] transition-colors hover:border-[#84CC16] hover:bg-[#84CC16]/20"
                 >
                   Pure Veg in {city}
                 </Link>
                 <Link
                   href={`/search?city=${encodeURIComponent(city)}&jain=true`}
-                  className="inline-flex min-h-[42px] items-center rounded-xl border border-stone-200 bg-[#FAF7F2] px-3.5 text-xs font-semibold text-[#202020] hover:border-[#F26B21]"
+                  className="inline-flex min-h-[44px] items-center rounded-full border border-white/20 bg-white/10 px-4 text-xs font-semibold text-[#FBF8F3] transition-colors hover:border-[#84CC16] hover:bg-[#84CC16]/20"
                 >
                   Jain-friendly
                 </Link>
@@ -236,6 +250,7 @@ export function HomeClient() {
         </section>
 
         <CuisineCarousel
+          city={city}
           onSelectCuisine={(cuisine) =>
             router.push(
               `/search?city=${encodeURIComponent(city)}&cuisine=${encodeURIComponent(cuisine)}`
@@ -262,40 +277,40 @@ export function HomeClient() {
           </div>
 
           {loadingFeed ? (
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {[0, 1, 2].map((i) => (
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {[0, 1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className="h-60 animate-pulse rounded-xl border border-stone-200 bg-white"
+                  className="h-60 animate-pulse rounded-2xl border border-[#E7DFD4] bg-[#FFFDF9]"
                 />
               ))}
             </div>
           ) : restaurants.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-stone-200 bg-white p-6 text-sm text-[#747474]">
+            <div className="mt-4 rounded-2xl border border-[#E7DFD4] bg-[#FFFDF9] p-6 text-sm text-[#6B5E57]">
               No open restaurants found in {city}. Try switching to Bengaluru,
               Mumbai, Delhi, Hyderabad, Pune, or Chennai.
             </div>
           ) : (
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {restaurants.map((r) => (
                 <RestaurantCard
                   key={r.id}
                   restaurant={r}
-                  href={`/search?city=${encodeURIComponent(r.city)}&restaurantId=${encodeURIComponent(r.id)}`}
+                  href={`/restaurants/${encodeURIComponent(r.id)}`}
                 />
               ))}
             </div>
           )}
         </section>
 
-        <section className="bg-white px-4 py-10">
+        <section className="bg-[#FFFDF9] px-4 py-10">
           <div className="mx-auto max-w-7xl">
             <div className="flex items-baseline justify-between">
               <div>
-                <h2 className="text-lg font-bold tracking-tight text-[#202020] sm:text-xl">
+                <h2 className="text-lg font-bold tracking-tight text-[#2C1810] sm:text-xl">
                   {user ? "Recommended for your profile" : `Popular dishes in ${city}`}
                 </h2>
-                <p className="text-xs text-[#747474]">
+                <p className="text-xs text-[#6B5E57]">
                   {user
                     ? `Filtered for ${user.diet} diet${user.allergens.length ? `, excluding ${user.allergens.join(", ").replace(/_/g, " ")}` : ""}`
                     : "Sign in on Account to apply personal diet and allergen filters"}
@@ -303,20 +318,23 @@ export function HomeClient() {
               </div>
               <Link
                 href={`/search?city=${encodeURIComponent(city)}`}
-                className="text-xs font-bold text-[#F26B21] hover:underline"
+                className="text-xs font-bold text-[#EA580C] hover:underline"
               >
                 Browse menu ›
               </Link>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {dishes.map((d) => (
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {groupedDishes.map((entry) => (
                 <DishCard
-                  key={d.id}
-                  dish={d}
+                  key={entry.dish.id}
+                  dish={entry.dish}
+                  variants={entry.variants}
                   qty={
-                    cart?.items.find((i) => i.dishId === d.id)?.quantity ?? 0
+                    cart?.items.find((i) => i.dishId === entry.dish.id)
+                      ?.quantity ?? 0
                   }
+                  cartItems={cart?.items}
                   userBudget={selectedBudget ?? user?.budget}
                   onAdd={handleAddDish}
                   onUpdateQty={handleUpdateQty}

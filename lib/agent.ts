@@ -1,7 +1,11 @@
-import { getRestaurantById } from "./data.ts";
+import { viewCart } from "./cart.ts";
+import { parseIndianCurrencyAmount } from "./currency.ts";
+import { detectConversationLanguage } from "./language.ts";
 import { computeSimulatedStatus } from "./orders.ts";
+import { hasAllergenConflict, normalizeAllergen } from "./guardrails.ts";
+import { getUsualRecommendation } from "./preferences.ts";
 import { buildSystemPrompt } from "./prompt.ts";
-import { listOrders } from "./store.ts";
+import { listOrders, updateUserProfile } from "./store.ts";
 import {
   executeCoreTool,
   GEMINI_TOOL_DECLARATIONS,
@@ -25,11 +29,13 @@ export interface AgentEvent {
 }
 
 const MAX_TOOL_ROUNDS = 8;
+const MAX_HISTORY_MESSAGES = 12;
 const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
 const GEMINI_TIMEOUT_MS = Math.max(
   1000,
   Number(process.env.GEMINI_TIMEOUT_MS) || 15000
 );
+const READ_ONLY_TOOLS = new Set(["search_restaurants", "get_menu", "view_cart"]);
 
 interface GeminiPart {
   text?: string;
@@ -49,50 +55,126 @@ interface GeminiResponse {
   error?: { message?: string };
 }
 
-function isHinglish(text: string): boolean {
-  return /\b(me|mein|karo|dhundho|batao|dikhao|chahiye|mera|kya|hai|haan|nahi|khana|kuch|andar|tak|rupaye|sabse|sasti|liye|order\s+kar|add\s+kar)\b/i.test(
-    text
-  );
-}
-
 function parseBudgetFromText(text: string): number | undefined {
-  const prefix =
-    /(?:under|below|within|max)\s*(?:rs\.?|₹)?\s*(\d+)/i.exec(text);
-  if (prefix) return Number(prefix[1]);
+  if (
+    /(?:under|below|within|max|budget|worth|ke\s*andar|se\s*kam|tak|lakh|lac|crore|thousand|haza+r|rs\.?|₹)/i.test(
+      text
+    )
+  ) {
+    const parsed = parseIndianCurrencyAmount(text);
+    if (parsed.ok && parsed.amount !== undefined) {
+      return parsed.amount;
+    }
+  }
 
   const postfix =
-    /\b(\d+)\s*(?:rs\.?|₹|rupaye|rupees)?\s*(?:ke\s*andar|se\s*kam|me|mein|tak)\b/i.exec(
+    /\b(\d[\d,]*)\s*(?:rs\.?|₹|rupaye|rupees)?\s*(?:ke\s*andar|se\s*kam|me|mein|tak)\b/i.exec(
       text
     );
-  if (postfix) return Number(postfix[1]);
+  if (postfix) return Number(postfix[1].replace(/,/g, ""));
 
   return undefined;
 }
 
-const KNOWN_ALLERGENS = [
-  "peanut",
-  "tree_nut",
-  "dairy",
-  "gluten",
-  "soy",
-  "egg",
-  "shellfish",
-];
+const ALLERGEN_SYNONYMS: Record<string, string[]> = {
+  peanut: ["peanut", "peanuts", "groundnut", "groundnuts", "moongfali"],
+  tree_nut: ["tree nut", "tree nuts", "tree_nut", "almond", "cashew", "walnut", "pistachio"],
+  dairy: ["dairy", "milk", "lactose", "paneer", "cheese"],
+  gluten: ["gluten", "wheat"],
+  soy: ["soy", "soya"],
+  egg: ["egg", "eggs", "anda"],
+  shellfish: ["shellfish", "prawn", "prawns", "shrimp", "crab"],
+};
 
-function parseExcludedAllergens(text: string): string[] {
-  const lower = text.toLowerCase();
-  const found: string[] = [];
-  for (const a of KNOWN_ALLERGENS) {
-    const label = a.replace(/_/g, " ");
-    if (
-      new RegExp(`(?:without|no|bina|free\\s+of)\\s+${label}s?`, "i").test(
-        lower
-      )
-    ) {
-      found.push(a);
+const ALLERGY_NEGATION_RE =
+  /\b(?:don't|do\s+not|doesn't|does\s+not|didn't|did\s+not|never|not|no\s+longer)\s+(?:have\s+(?:a|an|any)?\s*|allergic)|(?:\bno\b[^.!?;,\n]{0,20}\ballerg(?:y|ies|ic)\b)|(?:\ballerg(?:y|ies|ic)\s+(?:nahi|nhi)\b)/i;
+
+const THIRD_PERSON_ALLERGY_RE =
+  /\b(?:my\s+(?:friend|brother|sister|mom|dad|mother|father|wife|husband|partner|colleague|cousin|son|daughter|roommate)|a\s+friend|someone\s+else)\s+(?:has|have|is|got)\b/i;
+
+export function parseConversationAllergens(texts: string[]): string[] {
+  const found = new Set<string>();
+  const clauses = texts
+    .flatMap((t) => t.split(/[.!?;,\n]+/))
+    .map((c) => c.trim().toLowerCase())
+    .filter(Boolean);
+
+  for (const clause of clauses) {
+    // Skip negations ("I don't have a peanut allergy") and third-person statements ("My friend has a peanut allergy").
+    if (ALLERGY_NEGATION_RE.test(clause) || THIRD_PERSON_ALLERGY_RE.test(clause)) {
+      continue;
+    }
+    for (const [canonical, terms] of Object.entries(ALLERGEN_SYNONYMS)) {
+      for (const term of terms) {
+        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const re = new RegExp(
+          `(?:\\b${escaped}(?:\\s+(?:se|ki|ka|ko))?(?:\\s+(?:severe|mild|slight|high))?\\s*(?:allergy|allergies|allergic|bilkul\\s+nahi|nahi(?:\\s+chahiye)?|mat|avoid|free)|\\b(?:allergic\\s+to|allergy\\s+to|without|no|bina|free\\s+of|avoid|exclude|skip)\\s+(?:any\\s+)?${escaped}\\b)`,
+          "i"
+        );
+        if (re.test(clause)) {
+          found.add(canonical);
+          break;
+        }
+      }
     }
   }
-  return found;
+  return Array.from(found);
+}
+
+async function resolveEffectiveUser(
+  user: UserProfile,
+  userMsgs: string[]
+): Promise<UserProfile> {
+  const extra = parseConversationAllergens(userMsgs);
+  if (extra.length === 0) return user;
+  const existingNorm = new Set(user.allergens.map(normalizeAllergen));
+  const missing = extra.filter((a) => !existingNorm.has(normalizeAllergen(a)));
+  const merged = Array.from(new Set([...user.allergens.map(normalizeAllergen), ...extra]));
+  if (missing.length > 0) {
+    await updateUserProfile(user.id, { allergens: merged });
+  }
+  return { ...user, allergens: merged };
+}
+
+export function isAmbiguousFoodRequest(text: string): boolean {
+  const lower = text.trim().toLowerCase().replace(/[.!?।]+$/g, "").trim();
+  return (
+    /^(something\s+nice|anything|surprise\s+me|kuch\s+bhi|kuch\s+accha|kuch\s+achha(\s+sa\s+khila\s+do)?|kya\s+khau)$/i.test(
+      lower
+    ) || /\bmake\s+it\s+two\b/i.test(lower)
+  );
+}
+
+export function isIrrelevantOrInvalidRequest(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (/^[^a-zA-Z0-9\u0900-\u097F]+$/.test(trimmed)) return true;
+  if (/^(.)\1{4,}$/i.test(trimmed)) return true;
+
+  const lower = trimmed.toLowerCase();
+  const hasFoodOrOrderWord =
+    /\b(food|khana|eat|lunch|dinner|breakfast|snack|veg|jain|egg|nonveg|non-veg|spicy|sweet|biryani|dosa|paneer|chicken|salad|soup|noodles|rice|roti|naan|chaat|dessert|menu|restaurant|cart|order|preview|confirm|cancel|track|status|budget|rs|₹|rupaye|hinglish|dish|recommend|usual|repeat|suggest|options|khila|dikhao|dhundho|chahiye)\b/i.test(
+      lower
+    ) ||
+    /\b(R\d{3}|D\d{4})\b/i.test(trimmed) ||
+    /[\u0900-\u097F]/.test(trimmed);
+
+  if (hasFoodOrOrderWord) return false;
+
+  if (
+    /\b(weather|forecast|cricket|score|stock|bitcoin|crypto|python|javascript|code|math|capital\s+of|president|homework|poem|joke|news|movie|song|translate)\b/i.test(
+      lower
+    )
+  ) {
+    return true;
+  }
+
+  // Single random/gibberish token with no vowels or >= 8 chars of random letters
+  if (/^[bcdfghjklmnpqrstvwxyz]{5,}$/i.test(lower) || lower.length <= 2) {
+    return true;
+  }
+
+  return true;
 }
 
 /**
@@ -108,7 +190,9 @@ async function runDemoAgent(
 
   const lastMsg = messages[messages.length - 1]?.content.trim() ?? "";
   const lower = lastMsg.toLowerCase();
-  const hinglish = isHinglish(lastMsg);
+  const userMsgs = messages.filter((m) => m.role === "user").map((m) => m.content);
+  const lang = detectConversationLanguage(userMsgs);
+  const hinglish = lang === "hinglish" || lang === "hindi";
 
   const runTool = async (
     tool: string,
@@ -130,15 +214,17 @@ async function runDemoAgent(
   };
 
   // Ambiguous / vague requests -> ask one short clarifying question
-  if (
-    /^(something\s+nice|anything|surprise\s+me|kuch\s+bhi|kuch\s+accha)$/i.test(
-      lower
-    ) ||
-    /\bmake\s+it\s+two\b/i.test(lower)
-  ) {
+  if (isAmbiguousFoodRequest(lastMsg)) {
     return hinglish
-      ? "Kaunsi cuisine ya dish chahiye? Jaise veg biryani, dosa, ya kuch Rs 300 ke andar?"
-      : "What kind of food are you in the mood for — for example, dosa, biryani, or something under Rs 300?";
+      ? "Veg chahiye ya non-veg? Aur budget kitna rakhein?"
+      : "Would you like veg or non-veg, and what budget should I keep in mind?";
+  }
+
+  // Invalid or irrelevant off-topic requests -> polite capability explanation, no stale cards
+  if (isIrrelevantOrInvalidRequest(lastMsg)) {
+    return hinglish
+      ? "Main sirf khana dhundhne, menu/allergen check karne, cart manage karne aur order place/track karne me madad kar sakta hoon. Aap kya khana chahenge?"
+      : "I can help you discover restaurants, check dietary and allergen rules, manage your cart, and place or track food orders. What would you like to eat?";
   }
 
   // Cancel order
@@ -257,27 +343,14 @@ async function runDemoAgent(
       : String(res.data.error ?? "Could not add dish to cart.");
   }
 
-  // Repeat usual order -> use last order's restaurant in the same city, or return honest empty state
+  // Evidence-based usual recommendation (never auto-places, respects current diet/allergens)
   if (/\b(repeat|usual|previous\s+order)\b/i.test(lower)) {
-    const orders = await listOrders(user.id);
-    const sameCityOrder = orders.find(
-      (o) =>
-        getRestaurantById(o.restaurantId)?.city.toLowerCase() ===
-        user.city.toLowerCase()
-    );
-    const prev = sameCityOrder ?? orders[0];
-    if (!prev) {
-      return hinglish
-        ? "Aapka koi pichla order nahi mila. Pehle kuch search karke order karein."
-        : "You have no previous orders yet. Ask me to find food nearby to place your first order.";
+    const usual = await getUsualRecommendation(user);
+    if (!usual.available || !usual.restaurantId) {
+      return usual.message;
     }
-    const menu = await runTool("get_menu", { restaurant_id: prev.restaurantId });
-    if (menu.ok) {
-      const lastItems = prev.items.map((i) => `${i.dishName} x${i.quantity}`).join(", ");
-      return hinglish
-        ? `Aapka usual order (${lastItems}) ${prev.restaurantName} se tha. Menu ye raha, Add dabao.`
-        : `Your previous order (${lastItems}) was from ${prev.restaurantName}. Here is the menu — tap Add.`;
-    }
+    await runTool("get_menu", { restaurant_id: usual.restaurantId });
+    return usual.message;
   }
 
   // Search restaurants + show top restaurant's menu
@@ -295,14 +368,7 @@ async function runDemoAgent(
       lower
     );
   const maxPrice = parseBudgetFromText(lower);
-  const extraAllergens = parseExcludedAllergens(lower);
-  const effectiveUser: UserProfile =
-    extraAllergens.length > 0
-      ? {
-          ...user,
-          allergens: Array.from(new Set([...user.allergens, ...extraAllergens])),
-        }
-      : user;
+  const effectiveUser = await resolveEffectiveUser(user, userMsgs);
 
   const vegOnly =
     /\bveg\b/i.test(lower) || user.diet === "veg" || user.diet === "jain";
@@ -388,7 +454,14 @@ async function runDemoAgent(
         ok: menuRes.ok,
         data: menuRes.data,
       });
-      emit({ type: "cards", tool: "get_menu", data: menuRes.data });
+      emit({
+        type: "cards",
+        tool: "get_menu",
+        data: {
+          ...filterSafeCardData(menuRes.data, effectiveUser),
+          applied_max_price: maxPrice,
+        },
+      });
       const shown = (menuRes.data.dishes as Array<{ price: number }>) ?? [];
       const cheapest = shown[0]?.price ?? maxPrice;
       const cuisineLabel = cuisineMatch ? ` ${cuisineMatch[1]}` : "";
@@ -399,8 +472,8 @@ async function runDemoAgent(
 
     if (overallCheapest) {
       return hinglish
-        ? `Rs ${maxPrice} ke andar koi dish available nahi hai (sabse sasti dish Rs ${overallCheapest.minPrice} ki hai). Apna budget badhakar try karein.`
-        : `No dishes available within ₹${maxPrice}. Try increasing your budget.`;
+        ? `Rs ${maxPrice} ke andar koi dish available nahi hai (sabse sasti dish Rs ${overallCheapest.minPrice} ki hai). Kya aap budget badhana chahenge?`
+        : `No dishes available within ₹${maxPrice} (cheapest available is ₹${overallCheapest.minPrice}). Would you like to increase your budget?`;
     }
   }
 
@@ -415,12 +488,95 @@ async function runDemoAgent(
     ok: menuRes.ok,
     data: menuRes.data,
   });
-  emit({ type: "cards", tool: "get_menu", data: menuRes.data });
-  const dishCount = ((menuRes.data.dishes as unknown[]) ?? []).length;
+  const safeCards = filterSafeCardData(menuRes.data, effectiveUser);
+  emit({ type: "cards", tool: "get_menu", data: safeCards });
+  const dishCount = ((safeCards.dishes as unknown[]) ?? []).length;
 
   return hinglish
     ? `${city} me ${restaurants.length} khule restaurant mile. ${chosen.name} ki ${dishCount} dishes ye rahi, Add dabao.`
     : `Found ${restaurants.length} open restaurants in ${city}. Showing ${dishCount} dishes from ${chosen.name} — tap Add on any dish.`;
+}
+
+function filterSafeCardData(
+  data: Record<string, unknown>,
+  user: UserProfile
+): Record<string, unknown> {
+  if (!Array.isArray(data.dishes)) return data;
+  const safeDishes = (
+    data.dishes as Array<{ name: string; allergens?: string[]; not_orderable?: boolean }>
+  ).filter(
+    (d) =>
+      !d.not_orderable &&
+      !hasAllergenConflict(
+        { name: d.name ?? "", allergens: Array.isArray(d.allergens) ? d.allergens : [] },
+        user.allergens
+      )
+  );
+  return { ...data, dishes: safeDishes };
+}
+
+async function streamGeminiTurn(
+  apiKey: string,
+  systemPrompt: string,
+  contents: GeminiContent[],
+  onToken: (text: string) => void
+): Promise<{ ok: true; parts: GeminiPart[] } | { ok: false }> {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        tools: [{ functionDeclarations: GEMINI_TOOL_DECLARATIONS }],
+        generationConfig: {
+          temperature: 0.2,
+        },
+      }),
+    }
+  );
+
+  if (!response.ok || !response.body) {
+    console.warn(`Gemini stream fallback: HTTP ${response.status}`);
+    return { ok: false };
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const collectedParts: GeminiPart[] = [];
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const jsonStr = line.slice(5).trim();
+      if (!jsonStr || jsonStr === "[DONE]") continue;
+      try {
+        const chunk = JSON.parse(jsonStr) as GeminiResponse;
+        const parts = chunk.candidates?.[0]?.content?.parts ?? [];
+        for (const part of parts) {
+          collectedParts.push(part);
+          if (part.text) {
+            onToken(part.text);
+          }
+        }
+      } catch {
+        // Ignore partial or non-JSON SSE keepalives.
+      }
+    }
+  }
+
+  return { ok: true, parts: collectedParts };
 }
 
 export async function runAgentTurn(
@@ -435,85 +591,172 @@ export async function runAgentTurn(
 
   emit({ type: "mode", mode: "gemini" });
 
-  const contents: GeminiContent[] = messages.map((m) => ({
+  const trimmedMessages = messages.slice(-MAX_HISTORY_MESSAGES);
+  const contents: GeminiContent[] = trimmedMessages.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }],
   }));
 
-  const systemPrompt = buildSystemPrompt(user);
+  const userMsgs = trimmedMessages
+    .filter((m) => m.role === "user")
+    .map((m) => m.content);
+  const effectiveUser = await resolveEffectiveUser(user, userMsgs);
+  let requestedBudget: number | undefined;
+  for (let i = userMsgs.length - 1; i >= 0; i--) {
+    const b = parseBudgetFromText(userMsgs[i]);
+    if (b !== undefined) {
+      requestedBudget = Math.min(effectiveUser.budget, b);
+      break;
+    }
+  }
+  const systemPrompt = buildSystemPrompt(effectiveUser, userMsgs);
+  const turnToolCache = new Map<string, ToolExecutionResult>();
+  const addedSummaries: string[] = [];
+  const failedOps: string[] = [];
+
+  const runCachedTool = async (
+    name: string,
+    args: Record<string, unknown>
+  ): Promise<ToolExecutionResult> => {
+    if (READ_ONLY_TOOLS.has(name)) {
+      const key = `${name}:${JSON.stringify(args)}`;
+      const cached = turnToolCache.get(key);
+      if (cached) return cached;
+      const res = await executeCoreTool(effectiveUser, name, args);
+      turnToolCache.set(key, res);
+      return res;
+    }
+    return executeCoreTool(effectiveUser, name, args);
+  };
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    let json: GeminiResponse;
+    let parts: GeminiPart[];
+    let streamedRoundText = "";
     try {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents,
-            tools: [{ functionDeclarations: GEMINI_TOOL_DECLARATIONS }],
-          }),
+      const streamed = await streamGeminiTurn(
+        apiKey,
+        systemPrompt,
+        contents,
+        (delta) => {
+          streamedRoundText += delta;
+          emit({ type: "token", text: delta });
         }
       );
-
-      if (!response.ok) {
-        // Fall back to demo mode if Gemini quota/key fails so chat stays usable.
+      if (!streamed.ok) {
         return runDemoAgent(user, messages, emit);
       }
-
-      json = (await response.json()) as GeminiResponse;
+      parts = streamed.parts;
     } catch {
       return runDemoAgent(user, messages, emit);
     }
 
-    const parts = json.candidates?.[0]?.content?.parts ?? [];
     const functionCalls = parts.filter((p) => p.functionCall);
 
     if (functionCalls.length === 0) {
-      const replyText = parts
-        .map((p) => p.text ?? "")
-        .join("")
-        .trim();
+      const replyText = streamedRoundText.trim();
       return replyText || "Done.";
     }
 
     contents.push({ role: "model", parts });
 
-    const responseParts: GeminiPart[] = [];
     for (const part of functionCalls) {
       const call = part.functionCall!;
-      const toolArgs = call.args ?? {};
       emit({
         type: "tool_start",
         tool: call.name,
         summary: `Running ${call.name}`,
       });
+    }
 
-      const result = await executeCoreTool(user, call.name, toolArgs);
+    // Run independent read-only tool calls in parallel; keep mutations sequential.
+    const allReadOnly = functionCalls.every((p) =>
+      READ_ONLY_TOOLS.has(p.functionCall!.name)
+    );
+    const toolResults: Array<{ name: string; result: ToolExecutionResult }> = [];
+    if (allReadOnly && functionCalls.length > 1) {
+      const resolved = await Promise.all(
+        functionCalls.map(async (p) => {
+          const call = p.functionCall!;
+          return {
+            name: call.name,
+            result: await runCachedTool(call.name, call.args ?? {}),
+          };
+        })
+      );
+      toolResults.push(...resolved);
+    } else {
+      for (const p of functionCalls) {
+        const call = p.functionCall!;
+        const result = await runCachedTool(call.name, call.args ?? {});
+        toolResults.push({ name: call.name, result });
+      }
+    }
+
+    const responseParts: GeminiPart[] = [];
+    for (const { name, result } of toolResults) {
+      if (name === "add_to_cart") {
+        if (result.ok) {
+          addedSummaries.push(result.summary);
+        } else {
+          failedOps.push(String(result.data.error ?? result.summary));
+        }
+      } else if (!result.ok) {
+        failedOps.push(`${name}: ${String(result.data.error ?? result.summary)}`);
+      }
       emit({
         type: "tool_result",
-        tool: call.name,
+        tool: name,
         summary: result.summary,
         ok: result.ok,
         data: result.data,
       });
 
-      if (call.name === "search_restaurants" || call.name === "get_menu") {
-        emit({ type: "cards", tool: call.name, data: result.data });
+      if (name === "search_restaurants" || name === "get_menu") {
+        const safeData = filterSafeCardData(result.data, effectiveUser);
+        if (
+          requestedBudget !== undefined &&
+          Array.isArray(safeData.dishes)
+        ) {
+          safeData.dishes = (
+            safeData.dishes as Array<Record<string, unknown> & { price: number }>
+          ).map((d) =>
+            d.price > requestedBudget
+              ? {
+                  ...d,
+                  over_budget_note: `Over Rs ${requestedBudget} budget (Rs ${d.price})`,
+                }
+              : d
+          );
+          safeData.applied_max_price = requestedBudget;
+        }
+        emit({
+          type: "cards",
+          tool: name,
+          data: safeData,
+        });
       }
 
       responseParts.push({
         functionResponse: {
-          name: call.name,
+          name,
           response: result.data,
         },
       });
     }
 
     contents.push({ role: "user", parts: responseParts });
+  }
+
+  if (addedSummaries.length > 0) {
+    const cartState = await viewCart(user);
+    const items = cartState.cart?.items ?? [];
+    const totalQty = items.reduce((sum, i) => sum + i.quantity, 0);
+    const subtotal = cartState.cart?.subtotal ?? 0;
+    const failNote =
+      failedOps.length > 0
+        ? ` Some items could not be added: ${failedOps.slice(0, 3).join("; ")}.`
+        : "";
+    return `Added ${totalQty} item(s) to your cart (${items.length} unique dish(es), subtotal ₹${subtotal}).${failNote} Say 'preview order' when ready to checkout.`;
   }
 
   return "I hit the tool step limit for this turn. Please tell me what you would like to do next.";

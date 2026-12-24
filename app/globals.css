@@ -1,31 +1,61 @@
 @import "tailwindcss";
 
 :root {
-  --bg-primary: #fcfaf7;
-  --bg-surface: #ffffff;
-  --bg-cream: #f6f3ee;
-  --text-primary: #1c1917;
-  --text-secondary: #57534e;
-  --accent-primary: #ea580c;
-  --border-subtle: #e7e5e4;
+  --bg-cream: #fbf8f3;
+  --bg-warm-white: #fffdf9;
+  --bg-surface-muted: #f4efe6;
+  --bg-brown: #2c1810;
+  --text-brown: #2c1810;
+  --text-secondary: #6b5e57;
+  --accent-orange: #ea580c;
+  --accent-lime: #65a30d;
+  --accent-lime-bright: #84cc16;
+  --accent-violet: #7c3aed;
+  --border-subtle: #e7dfd4;
 }
 
 @theme inline {
-  --color-background: var(--bg-primary);
-  --color-foreground: var(--text-primary);
+  --color-background: var(--bg-cream);
+  --color-foreground: var(--text-brown);
   --font-sans: var(--font-inter);
   --font-mono: var(--font-geist-mono);
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--bg-cream);
+  color: var(--text-brown);
   font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+}
+
+.glass-header {
+  background: rgba(251, 248, 243, 0.86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.glass-cream {
+  background: rgba(255, 253, 249, 0.92);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.pb-mobile-nav {
+  padding-bottom: calc(9.5rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .pb-mobile-nav {
+    padding-bottom: 2.5rem;
+  }
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #d6d3d1 transparent;
+  scrollbar-color: #d6cdc2 transparent;
 }
 
 *::-webkit-scrollbar {
@@ -34,6 +64,6 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background-color: #d6d3d1;
+  background-color: #d6cdc2;
   border-radius: 9999px;
 }

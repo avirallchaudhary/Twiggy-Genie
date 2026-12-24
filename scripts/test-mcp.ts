@@ -53,17 +53,10 @@ async function main() {
   logStep("Unauthenticated /mcp returns 401", unauthRes.status === 401, `status=${unauthRes.status}`);
 
   // 2. Get eval token (veg + peanut allergy)
-  const evalSecret = process.env.EVAL_SECRET?.trim();
-  if (!evalSecret) {
-    console.error("FAIL: EVAL_SECRET is missing. Set EVAL_SECRET in .env.local or the environment.");
-    process.exit(1);
-  }
-
   const tokenRes = await fetch(`${BASE_URL}/api/eval/token`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "x-eval-secret": evalSecret,
     },
     body: JSON.stringify({
       diet: "veg",

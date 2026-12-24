@@ -21,10 +21,22 @@ const CATEGORIES: CuisineCategoryItem[] = [
 ];
 
 interface CuisineCarouselProps {
+  city?: string;
   onSelectCuisine: (cuisine: string) => void;
 }
 
-export function CuisineCarousel({ onSelectCuisine }: CuisineCarouselProps) {
+const CITY_MISSING_CUISINES: Record<string, Set<string>> = {
+  bengaluru: new Set(["Biryani", "Healthy", "Seafood"]),
+  pune: new Set(["Biryani", "Healthy", "Seafood"]),
+  delhi: new Set(["Biryani"]),
+};
+
+export function CuisineCarousel({ city = "Bengaluru", onSelectCuisine }: CuisineCarouselProps) {
+  const missing = CITY_MISSING_CUISINES[city.trim().toLowerCase()] ?? new Set<string>();
+  const orderedCategories = [
+    ...CATEGORIES.filter((c) => !missing.has(c.cuisine)),
+    ...CATEGORIES.filter((c) => missing.has(c.cuisine)),
+  ];
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [canPrev, setCanPrev] = useState(false);
   const [canNext, setCanNext] = useState(false);
@@ -89,26 +101,36 @@ export function CuisineCarousel({ onSelectCuisine }: CuisineCarouselProps) {
           onScroll={updateScrollButtons}
           className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 sm:gap-6"
         >
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat.label}
-              type="button"
-              onClick={() => onSelectCuisine(cat.cuisine)}
-              className="group flex w-28 shrink-0 snap-start flex-col items-center gap-2.5 text-center sm:w-36"
-            >
-              <span className="relative h-24 w-24 overflow-hidden rounded-full border-2 border-white shadow-sm ring-1 ring-stone-200 transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:ring-[#F26B21] sm:h-28 sm:w-28">
-                <FoodImage
-                  label={cat.imageLabel}
-                  alt={cat.label}
-                  sizes="112px"
-                  className="transition-transform duration-300 group-hover:scale-105"
-                />
-              </span>
-              <span className="text-xs font-semibold text-[#202020] group-hover:text-[#F26B21] sm:text-sm">
-                {cat.label}
-              </span>
-            </button>
-          ))}
+          {orderedCategories.map((cat) => {
+            const unavailable = missing.has(cat.cuisine);
+            return (
+              <button
+                key={cat.label}
+                type="button"
+                onClick={() => onSelectCuisine(cat.cuisine)}
+                className={`group flex w-28 shrink-0 snap-start flex-col items-center gap-2 text-center sm:w-36 ${
+                  unavailable ? "opacity-55" : ""
+                }`}
+              >
+                <span className="relative h-24 w-24 overflow-hidden rounded-full border-2 border-white shadow-sm ring-1 ring-stone-200 transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:ring-[#F26B21] sm:h-28 sm:w-28">
+                  <FoodImage
+                    label={cat.imageLabel}
+                    alt={cat.label}
+                    sizes="112px"
+                    className="transition-transform duration-300 group-hover:scale-105"
+                  />
+                </span>
+                <span className="text-xs font-semibold text-[#202020] group-hover:text-[#F26B21] sm:text-sm">
+                  {cat.label}
+                </span>
+                {unavailable && (
+                  <span className="text-[10px] text-[#747474]">
+                    Not in {city}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
     </section>

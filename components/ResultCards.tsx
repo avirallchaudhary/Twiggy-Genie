@@ -39,6 +39,7 @@ export interface MenuHeaderInfo {
   rating?: number;
   eta_minutes?: number;
   is_open?: boolean;
+  maxPrice?: number;
 }
 
 function buildDishDescription(d: DishCardItem): string {
@@ -75,6 +76,8 @@ export function ResultCards({
   onUpdateQty,
 }: ResultCardsProps) {
   const [shakingId, setShakingId] = useState<string | null>(null);
+
+  const visibleDishes = (dishes ?? []).filter((d) => !d.not_orderable);
 
   const getCartQty = (dishId: string): number =>
     cart?.items.find((i) => i.dishId === dishId)?.quantity ?? 0;
@@ -180,13 +183,20 @@ export function ResultCards({
             </div>
           )}
 
-          {dishes.slice(0, 10).map((d) => {
+          {visibleDishes.slice(0, 10).map((d) => {
             const isVeg = d.veg_type === "veg";
             const isShaking = shakingId === d.id;
             const qty = getCartQty(d.id);
             const eta = d.eta_minutes ?? d.prep_minutes + 15;
             const isBestseller = d.rating > 4.5;
-            const underBudget = !d.not_orderable && d.price <= userBudget;
+            const effectiveBudget =
+              typeof menuHeader?.maxPrice === "number"
+                ? Math.min(userBudget, menuHeader.maxPrice)
+                : userBudget;
+            const underBudget =
+              !d.not_orderable &&
+              !d.over_budget_note &&
+              d.price <= effectiveBudget;
 
             return (
               <motion.div

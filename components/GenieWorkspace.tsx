@@ -9,7 +9,12 @@ import {
 } from "react";
 import Link from "next/link";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import type { Cart, Order, UserProfile } from "@/lib/types";
+import type { Cart, DietType, Order, UserProfile } from "@/lib/types";
+import {
+  combineSpeechTranscript,
+  createVoiceSilenceController,
+  type VoiceSilenceController,
+} from "@/lib/voice";
 import { AppHeader } from "./AppHeader";
 import { CartPanel } from "./CartPanel";
 import { MarkdownText } from "./MarkdownText";
@@ -49,6 +54,7 @@ interface SpeechRecognitionAlternativeLike {
 
 interface SpeechRecognitionResultLike {
   0: SpeechRecognitionAlternativeLike;
+  isFinal?: boolean;
 }
 
 interface SpeechRecognitionEventLike {
@@ -61,9 +67,11 @@ interface SpeechRecognitionErrorEventLike {
 
 interface SpeechRecognitionLike {
   lang: string;
+  continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onspeechend: (() => void) | null;
   onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
   onend: (() => void) | null;
   start: () => void;
@@ -72,16 +80,25 @@ interface SpeechRecognitionLike {
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
-const UNIVERSAL_PROMPTS = [
-  "Find something delicious for me.",
-  "Show me the best-rated food nearby.",
-  "Find vegetarian meals.",
-  "I want something spicy.",
-  "Find food within my budget.",
-  "Help me choose today's lunch.",
-  "Find Jain-friendly dishes.",
-  "Repeat my previous order.",
-];
+const BIRYANI_CITIES = new Set(["mumbai", "hyderabad", "chennai"]);
+
+function getSuggestionChipsForCity(
+  cityName: string
+): Array<{ label: string; prompt: string }> {
+  const thirdChip = BIRYANI_CITIES.has(cityName.trim().toLowerCase())
+    ? { label: "Spicy biryani", prompt: "Spicy biryani" }
+    : { label: "Masala dosa", prompt: "Masala dosa dikhao" };
+
+  return [
+    { label: "₹300 ke andar veg", prompt: "Mujhe ₹300 ke andar veg khana chahiye" },
+    { label: "Jain khana", prompt: "Jain khana dikhao" },
+    thirdChip,
+    {
+      label: "Try in Hinglish",
+      prompt: "Hinglish me baat karein — mujhe kuch accha veg khana suggest karo",
+    },
+  ];
+}
 
 function getSpeechCtor(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
@@ -92,13 +109,49 @@ function getSpeechCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+const CONTEXT_CHIPS: Array<{ label: string; prompt: string }> = [
+  { label: "Make it cheaper", prompt: "Make it cheaper — show lower-priced options" },
+  { label: "Less spicy", prompt: "Show less spicy options" },
+  { label: "Add it", prompt: "Add the first safe option to my cart" },
+  { label: "Try in Hinglish", prompt: "Hinglish me baat karein" },
+];
+
+const DIET_LABELS: Record<DietType, string> = {
+  veg: "vegetarian",
+  nonveg: "non-vegetarian",
+  jain: "Jain",
+  eggetarian: "eggetarian",
+};
+
+function detectDietSwitchRequest(
+  text: string,
+  currentDiet: DietType
+): { targetDiet: DietType; label: string } | null {
+  const m =
+    /\b(?:switch|change)\s+(?:(?:my\s+)?diet\s+)?to\s+(veg|vegetarian|non-?veg|non-?vegetarian|jain|eggetarian)\b/i.exec(
+      text
+    );
+  if (!m) return null;
+  const raw = m[1].toLowerCase().replace(/-/g, "");
+  const targetDiet: DietType =
+    raw === "nonveg" || raw === "nonvegetarian"
+      ? "nonveg"
+      : raw === "jain"
+        ? "jain"
+        : raw === "eggetarian"
+          ? "eggetarian"
+          : "veg";
+  if (targetDiet === currentDiet) return null;
+  return { targetDiet, label: DIET_LABELS[targetDiet] };
+}
+
 function TypingDots() {
   return (
     <span className="inline-flex items-center gap-1 py-1">
       {[0, 1, 2].map((i) => (
         <motion.span
           key={i}
-          className="h-1.5 w-1.5 rounded-full bg-[#F26B21]"
+          className="h-1.5 w-1.5 rounded-full bg-[#7C3AED]"
           animate={{ y: [0, -4, 0] }}
           transition={{
             duration: 0.6,
@@ -116,6 +169,8 @@ export function GenieWorkspace() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [city, setCity] = useState("Bengaluru");
   const [loadingAuth, setLoadingAuth] = useState(true);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
   const [demoMode, setDemoMode] = useState(false);
 
   const [threads, setThreads] = useState<ChatThread[]>([
@@ -125,6 +180,7 @@ export function GenieWorkspace() {
 
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
 
   const [cart, setCart] = useState<Cart | null>(null);
   const [cartWarning, setCartWarning] = useState<string | null>(null);
@@ -136,6 +192,13 @@ export function GenieWorkspace() {
   const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(
     null
   );
+  const [pendingDietSwitch, setPendingDietSwitch] = useState<{
+    targetDiet: DietType;
+    label: string;
+    originalText: string;
+  } | null>(null);
+  const [dietSwitchBusy, setDietSwitchBusy] = useState(false);
+  const pendingQueryRef = useRef<string | null>(null);
 
   const voiceSupported = useSyncExternalStore(
     () => () => {},
@@ -144,6 +207,12 @@ export function GenieWorkspace() {
   );
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const silenceCtrlRef = useRef<VoiceSilenceController | null>(null);
+  const finalTranscriptRef = useRef("");
+  const latestVoiceTextRef = useRef("");
+  const voiceActiveRef = useRef(false);
+  const userCancelledRef = useRef(false);
+  const sendMessageRef = useRef<(text: string) => Promise<void>>(async () => {});
   const msgCounterRef = useRef(0);
   const latestReplyRef = useRef<HTMLDivElement | null>(null);
 
@@ -169,23 +238,99 @@ export function GenieWorkspace() {
     setCartWarning(json.warning ?? null);
   }, []);
 
+  const refreshChatHistory = useCallback(async () => {
+    const res = await fetch("/api/chat/history");
+    if (!res.ok) return;
+    const json = (await res.json()) as {
+      conversations?: Array<{
+        id: string;
+        title: string;
+        messages: ChatMessage[];
+      }>;
+    };
+    const loaded = json.conversations ?? [];
+    if (loaded.length > 0) {
+      setThreads(
+        loaded.map((c) => ({
+          id: c.id,
+          title: c.title || "New conversation",
+          messages: c.messages ?? [],
+        }))
+      );
+      setActiveThreadId(loaded[0].id);
+    } else {
+      const freshId = `conv_${crypto.randomUUID()}`;
+      setThreads((prev) => {
+        if (prev.some((t) => t.messages.length > 0)) {
+          return prev;
+        }
+        return [{ id: freshId, title: "New conversation", messages: [] }];
+      });
+      setActiveThreadId((curr) => (curr === "t_1" ? freshId : curr));
+    }
+  }, []);
+
+  const handleDemoLogin = async () => {
+    setDemoError(null);
+    setDemoLoading(true);
+    try {
+      const res = await fetch("/api/auth/demo", { method: "POST" });
+      const json = (await res.json()) as { user?: UserProfile; error?: string };
+      if (!res.ok || !json.user) {
+        setDemoError(json.error ?? "Demo login is not available right now.");
+        return;
+      }
+      setCity(json.user.city);
+      await Promise.all([refreshCart(), refreshChatHistory()]);
+      setUser(json.user);
+      showToast("Signed in as demo user.");
+    } catch {
+      setDemoError("Network error while starting demo session.");
+    } finally {
+      setDemoLoading(false);
+    }
+  };
+
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const q = new URLSearchParams(window.location.search).get("q")?.trim();
+      if (q) {
+        pendingQueryRef.current = q;
+      }
+    }
     (async () => {
       try {
-        const res = await fetch("/api/profile");
-        if (res.ok) {
-          const json = (await res.json()) as { user?: UserProfile };
+        const [sRes] = await Promise.all([
+          fetch("/api/session"),
+        ]);
+        if (sRes.ok) {
+          const json = (await sRes.json()) as {
+            user?: UserProfile | null;
+            cart?: Cart | null;
+          };
           if (json.user) {
             setUser(json.user);
             setCity(json.user.city);
-            await refreshCart();
+            if (json.cart) setCart(json.cart);
+            await refreshChatHistory();
           }
         }
       } finally {
         setLoadingAuth(false);
       }
     })();
-  }, [refreshCart]);
+  }, [refreshCart, refreshChatHistory]);
+
+  useEffect(() => {
+    if (!loadingAuth && user && pendingQueryRef.current) {
+      const q = pendingQueryRef.current;
+      pendingQueryRef.current = null;
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", "/genie");
+      }
+      void sendMessageRef.current(q);
+    }
+  }, [loadingAuth, user]);
 
   useEffect(() => {
     latestReplyRef.current?.scrollIntoView({
@@ -195,11 +340,12 @@ export function GenieWorkspace() {
   }, [messages.length]);
 
   const updateActiveMessages = (
-    updater: (prev: ChatMessage[]) => ChatMessage[]
+    updater: (prev: ChatMessage[]) => ChatMessage[],
+    threadId = activeThreadId
   ) => {
     setThreads((prevThreads) =>
       prevThreads.map((t) => {
-        if (t.id !== activeThreadId) return t;
+        if (t.id !== threadId) return t;
         const nextMsgs = updater(t.messages);
         const firstUser = nextMsgs.find((m) => m.role === "user");
         return {
@@ -213,19 +359,30 @@ export function GenieWorkspace() {
     );
   };
 
-  const speakIfVoice = (usedVoice: boolean, text: string) => {
-    if (!usedVoice || typeof window === "undefined" || !window.speechSynthesis) {
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "en-IN";
-    window.speechSynthesis.speak(utterance);
-  };
-
-  const sendMessage = async (text: string, usedVoice = false) => {
+  const sendMessage = async (text: string, bypassDietGuard = false) => {
     const trimmed = text.trim();
-    if (!trimmed || sending || !user) return;
+    if (!trimmed || sendingRef.current || !user) return;
+    if (!bypassDietGuard) {
+      const dietReq = detectDietSwitchRequest(trimmed, user.diet);
+      if (dietReq) {
+        setPendingDietSwitch({
+          targetDiet: dietReq.targetDiet,
+          label: dietReq.label,
+          originalText: trimmed,
+        });
+        return;
+      }
+    }
+    sendingRef.current = true;
+    silenceCtrlRef.current?.markSubmitted();
+    voiceActiveRef.current = false;
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore if recognition already ended.
+      }
+    }
 
     msgCounterRef.current += 1;
     const seq = msgCounterRef.current;
@@ -247,17 +404,28 @@ export function GenieWorkspace() {
       content: m.content,
     }));
 
-    updateActiveMessages((prev) => [...prev, userMsg, assistantMsg]);
+    const convId =
+      activeThreadId === "t_1" ? `conv_${crypto.randomUUID()}` : activeThreadId;
+    if (convId !== activeThreadId) {
+      setThreads((prev) =>
+        prev.map((t) => (t.id === activeThreadId ? { ...t, id: convId } : t))
+      );
+      setActiveThreadId(convId);
+    }
+
+    updateActiveMessages((prev) => [...prev, userMsg, assistantMsg], convId);
     setInput("");
     setSending(true);
-
-    let fullReply = "";
 
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history }),
+        signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({
+          messages: history,
+          conversationId: convId,
+        }),
       });
 
       if (!res.ok || !res.body) {
@@ -299,22 +467,24 @@ export function GenieWorkspace() {
           if (eventName === "mode" && payload.mode === "demo") {
             setDemoMode(true);
           } else if (eventName === "tool_result") {
-            updateActiveMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? {
-                      ...m,
-                      traces: [
-                        ...(m.traces ?? []),
-                        {
-                          tool: payload.tool ?? "tool",
-                          summary: payload.summary ?? "",
-                          ok: Boolean(payload.ok),
-                        },
-                      ],
-                    }
-                  : m
-              )
+            updateActiveMessages(
+              (prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? {
+                        ...m,
+                        traces: [
+                          ...(m.traces ?? []),
+                          {
+                            tool: payload.tool ?? "tool",
+                            summary: payload.summary ?? "",
+                            ok: Boolean(payload.ok),
+                          },
+                        ],
+                      }
+                    : m
+                ),
+              convId
             );
           } else if (eventName === "cards" && payload.data) {
             const restaurants = payload.data.restaurants as
@@ -341,36 +511,43 @@ export function GenieWorkspace() {
                       typeof payload.data.is_open === "boolean"
                         ? payload.data.is_open
                         : undefined,
+                    maxPrice:
+                      typeof payload.data.applied_max_price === "number"
+                        ? payload.data.applied_max_price
+                        : undefined,
                   }
                 : undefined;
 
-            updateActiveMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? payload.tool === "get_menu" || dishes
-                    ? {
-                        ...m,
-                        restaurants: undefined,
-                        dishes: dishes ?? m.dishes,
-                        menuHeader: menuHeader ?? m.menuHeader,
-                      }
-                    : {
-                        ...m,
-                        restaurants: restaurants ?? m.restaurants,
-                        dishes: undefined,
-                        menuHeader: undefined,
-                      }
-                  : m
-              )
+            updateActiveMessages(
+              (prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? payload.tool === "get_menu" || dishes
+                      ? {
+                          ...m,
+                          restaurants: undefined,
+                          dishes: dishes ?? m.dishes,
+                          menuHeader: menuHeader ?? m.menuHeader,
+                        }
+                      : {
+                          ...m,
+                          restaurants: restaurants ?? m.restaurants,
+                          dishes: undefined,
+                          menuHeader: undefined,
+                        }
+                    : m
+                ),
+              convId
             );
           } else if (eventName === "token" && payload.text) {
-            fullReply += payload.text;
-            updateActiveMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? { ...m, content: m.content + payload.text }
-                  : m
-              )
+            updateActiveMessages(
+              (prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? { ...m, content: m.content + payload.text }
+                    : m
+                ),
+              convId
             );
           } else if (eventName === "cart") {
             if (payload.cart) setCart(payload.cart);
@@ -381,17 +558,21 @@ export function GenieWorkspace() {
         }
       }
 
-      if (fullReply) {
-        speakIfVoice(usedVoice, fullReply);
-      }
       latestReplyRef.current?.scrollIntoView({
         behavior: "smooth",
         block: "start",
       });
+    } catch {
+      showToast("Genie timed out or could not respond. Please try again.", true);
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
+
+  useEffect(() => {
+    sendMessageRef.current = sendMessage;
+  });
 
   const handleAddDish = async (dish: DishCardItem): Promise<boolean> => {
     const res = await fetch("/api/cart", {
@@ -446,6 +627,9 @@ export function GenieWorkspace() {
 
   const handleMicClick = () => {
     if (listening && recognitionRef.current) {
+      userCancelledRef.current = true;
+      voiceActiveRef.current = false;
+      silenceCtrlRef.current?.cancel();
       recognitionRef.current.stop();
       setListening(false);
       return;
@@ -455,15 +639,58 @@ export function GenieWorkspace() {
 
     const rec = new Ctor();
     rec.lang = "en-IN";
-    rec.interimResults = false;
+    rec.continuous = true;
+    rec.interimResults = true;
     rec.maxAlternatives = 1;
-    rec.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript?.trim() ?? "";
-      if (!transcript) {
-        showToast("No speech detected. Try speaking again.", true);
-        return;
+    finalTranscriptRef.current = "";
+    latestVoiceTextRef.current = "";
+    userCancelledRef.current = false;
+    voiceActiveRef.current = true;
+
+    const silenceCtrl = createVoiceSilenceController((spoken) => {
+      voiceActiveRef.current = false;
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore if browser already closed recognition.
       }
-      void sendMessage(transcript, true);
+      setListening(false);
+      setInput("");
+      void sendMessageRef.current(spoken);
+    }, 1800);
+    silenceCtrlRef.current = silenceCtrl;
+
+    rec.onresult = (event) => {
+      let finals = "";
+      let interim = "";
+      for (let i = 0; i < event.results.length; i++) {
+        const res = event.results[i];
+        const piece = res?.[0]?.transcript ?? "";
+        if (!piece) continue;
+        if (res.isFinal) {
+          finals = combineSpeechTranscript(finals, piece);
+        } else {
+          interim = combineSpeechTranscript(interim, piece);
+        }
+      }
+      if (finals) {
+        finalTranscriptRef.current = finals;
+      }
+      const liveText = combineSpeechTranscript(finalTranscriptRef.current, interim);
+      latestVoiceTextRef.current = liveText;
+      setInput(liveText);
+      if (liveText && voiceActiveRef.current && !userCancelledRef.current) {
+        silenceCtrl.onSpeechActivity(liveText);
+      }
+    };
+    rec.onspeechend = () => {
+      if (
+        latestVoiceTextRef.current &&
+        voiceActiveRef.current &&
+        !userCancelledRef.current
+      ) {
+        silenceCtrl.onSpeechActivity(latestVoiceTextRef.current);
+      }
     };
     rec.onerror = (event) => {
       setListening(false);
@@ -471,29 +698,45 @@ export function GenieWorkspace() {
         event.error === "not-allowed" ||
         event.error === "service-not-allowed"
       ) {
+        voiceActiveRef.current = false;
+        silenceCtrl.cancel();
         showToast(
           "Microphone permission denied. Allow mic access in your browser.",
           true
         );
       } else if (event.error === "no-speech") {
-        showToast("No speech detected. Please try again.", true);
+        if (!latestVoiceTextRef.current) {
+          voiceActiveRef.current = false;
+          silenceCtrl.cancel();
+          showToast("No speech detected. Please try again.", true);
+        }
+      } else if (event.error === "aborted") {
+        voiceActiveRef.current = false;
+        silenceCtrl.cancel();
       } else {
+        voiceActiveRef.current = false;
+        silenceCtrl.cancel();
         showToast("Voice input could not start. Check your microphone.", true);
       }
     };
-    rec.onend = () => setListening(false);
+    rec.onend = () => {
+      // Do NOT cancel silenceCtrl on natural onend; Chrome often ends recognition right after speech ends.
+      setListening(false);
+    };
     recognitionRef.current = rec;
     setListening(true);
     try {
       rec.start();
     } catch {
+      voiceActiveRef.current = false;
+      silenceCtrl.cancel();
       setListening(false);
       showToast("Voice input could not start.", true);
     }
   };
 
   const startNewThread = () => {
-    const id = `t_${threads.length + 1}`;
+    const id = `conv_${crypto.randomUUID()}`;
     setThreads((prev) => [
       { id, title: "New conversation", messages: [] },
       ...prev,
@@ -503,15 +746,44 @@ export function GenieWorkspace() {
 
   const cartCount =
     cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const cartSubtotal = cart?.subtotal ?? 0;
+  const userBudget = user?.budget ?? 500;
+  const budgetPct = Math.min(100, Math.round((cartSubtotal / Math.max(1, userBudget)) * 100));
+  const overBudgetBy = Math.max(0, cartSubtotal - userBudget);
+
+  const handleConfirmDietSwitch = async () => {
+    if (!pendingDietSwitch || !user) return;
+    setDietSwitchBusy(true);
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ diet: pendingDietSwitch.targetDiet }),
+      });
+      const json = (await res.json()) as { user?: UserProfile; error?: string };
+      if (!res.ok || !json.user) {
+        showToast(json.error ?? "Could not update diet preference.", true);
+        return;
+      }
+      setUser(json.user);
+      const nextText = pendingDietSwitch.originalText;
+      setPendingDietSwitch(null);
+      showToast(`Diet updated to ${pendingDietSwitch.label}.`);
+      await sendMessage(nextText, true);
+    } finally {
+      setDietSwitchBusy(false);
+    }
+  };
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex h-screen flex-col overflow-hidden bg-[#FAF7F2] text-[#202020]">
+      <div className="flex h-dvh flex-col overflow-hidden bg-[#FBF8F3] text-[#2C1810]">
         <AppHeader
           user={user}
+          loadingAuth={loadingAuth}
           city={city}
           cartCount={cartCount}
-          cartTotal={cart?.subtotal ?? 0}
+          cartTotal={cartSubtotal}
           onCityChange={(newCity, updatedUser) => {
             setCity(newCity);
             if (updatedUser) setUser(updatedUser);
@@ -524,8 +796,8 @@ export function GenieWorkspace() {
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className={`fixed top-20 right-4 z-50 max-w-sm rounded-xl px-4 py-2.5 text-xs font-medium text-white shadow-lg ${
-                toast.isError ? "bg-[#D64545]" : "bg-[#202020]"
+              className={`fixed top-20 right-4 z-50 max-w-sm rounded-2xl px-4 py-2.5 text-xs font-medium text-white shadow-lg ${
+                toast.isError ? "bg-[#D64545]" : "bg-[#2C1810]"
               }`}
             >
               {toast.msg}
@@ -534,22 +806,22 @@ export function GenieWorkspace() {
         </AnimatePresence>
 
         {demoMode && (
-          <div className="shrink-0 border-b border-stone-200 bg-white px-4 py-1 text-center text-xs text-[#747474]">
+          <div className="shrink-0 border-b border-violet-200/70 bg-violet-50/70 px-4 py-1 text-center text-xs font-medium text-[#7C3AED]">
             Genie is running in guided assistant mode.
           </div>
         )}
 
-        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-4 overflow-hidden p-3 sm:p-4">
-          <aside className="hidden w-60 shrink-0 flex-col rounded-xl border border-stone-200 bg-white p-3 shadow-2xs xl:flex">
+        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-4 overflow-hidden p-2.5 sm:p-4">
+          <aside className="hidden w-64 shrink-0 flex-col rounded-2xl border border-[#E7DFD4] bg-[#FFFDF9] p-3 shadow-2xs xl:flex">
             <button
               type="button"
               onClick={startNewThread}
-              className="min-h-[42px] w-full rounded-xl bg-[#202020] px-3 text-xs font-bold text-white hover:bg-stone-800"
+              className="min-h-[42px] w-full rounded-full bg-[#7C3AED] px-4 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#6D28D9]"
             >
               + New conversation
             </button>
 
-            <p className="mt-4 px-1 text-[11px] font-bold uppercase tracking-wider text-[#747474]">
+            <p className="mt-4 px-1 text-[11px] font-bold uppercase tracking-wider text-[#6B5E57]">
               Conversations
             </p>
             <div className="mt-2 flex-1 space-y-1 overflow-y-auto">
@@ -558,10 +830,10 @@ export function GenieWorkspace() {
                   key={t.id}
                   type="button"
                   onClick={() => setActiveThreadId(t.id)}
-                  className={`w-full truncate rounded-lg px-2.5 py-2 text-left text-xs font-medium ${
+                  className={`w-full truncate rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors ${
                     t.id === activeThreadId
-                      ? "bg-orange-50 font-semibold text-[#F26B21]"
-                      : "text-[#202020] hover:bg-[#FAF7F2]"
+                      ? "bg-violet-50 font-semibold text-[#7C3AED] ring-1 ring-violet-200"
+                      : "text-[#2C1810] hover:bg-[#F4EFE6]"
                   }`}
                 >
                   {t.title}
@@ -570,18 +842,80 @@ export function GenieWorkspace() {
             </div>
 
             {user && (
-              <div className="mt-3 rounded-lg bg-[#FAF7F2] p-2.5 text-[11px] text-[#747474]">
-                <p className="font-semibold text-[#202020]">Active profile</p>
-                <p className="mt-0.5">
+              <div className="mt-3 rounded-xl border border-violet-100 bg-violet-50/60 p-3 text-[11px] text-[#6B5E57]">
+                <p className="font-bold text-[#7C3AED]">Active profile</p>
+                <p className="mt-0.5 text-[#2C1810]">
                   {user.city} · {user.diet} · ₹{user.budget}
                 </p>
               </div>
             )}
           </aside>
 
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-stone-200 bg-white shadow-2xs">
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#E7DFD4] bg-[#FFFDF9] shadow-2xs">
+            <h1 className="sr-only">Genie AI Food Assistant</h1>
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E7DFD4]/80 bg-[#FFFDF9] px-3.5 py-2 sm:px-4">
+              <Link
+                href="/"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-[#6B5E57] transition-colors hover:bg-[#F4EFE6] hover:text-[#EA580C] sm:min-h-[34px]"
+              >
+                <span aria-hidden="true">‹</span>
+                <span>Back to Home</span>
+              </Link>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C3AED]">
+                Genie Workspace
+              </span>
+            </div>
+            {user && (
+              <div className="shrink-0 border-b border-[#E7DFD4] bg-[#FBF8F3]/90 px-3.5 py-2.5 sm:px-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-0.5 font-bold text-[#7C3AED]">
+                      Genie AI
+                    </span>
+                    <span className="rounded-full bg-[#ECFCCB] px-2.5 py-0.5 font-semibold text-[#3F6212]">
+                      Diet: {user.diet}
+                    </span>
+                    <span className="rounded-full border border-[#E7DFD4] bg-[#FFFDF9] px-2.5 py-0.5 font-medium text-[#2C1810]">
+                      Allergens:{" "}
+                      {user.allergens.length > 0
+                        ? user.allergens.map((a) => a.replace(/_/g, " ")).join(", ")
+                        : "None"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 font-bold">
+                    <span
+                      className={
+                        overBudgetBy > 0 ? "text-[#D64545]" : "text-[#2C1810]"
+                      }
+                    >
+                      ₹{cartSubtotal} / ₹{userBudget}
+                    </span>
+                  </div>
+                </div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#E7DFD4]">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      overBudgetBy > 0 ? "bg-[#D64545]" : "bg-[#84CC16]"
+                    }`}
+                    style={{ width: `${budgetPct}%` }}
+                  />
+                </div>
+                {overBudgetBy > 0 && (
+                  <p className="mt-1.5 text-[11px] font-semibold text-[#D64545]">
+                    Over budget by ₹{overBudgetBy}. Remove items or update your
+                    budget before placing this order.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
-              {!loadingAuth && !user ? (
+              {loadingAuth ? (
+                <div className="mx-auto my-8 max-w-md space-y-3 rounded-2xl border border-stone-200 bg-[#FAF7F2] p-6">
+                  <div className="mx-auto h-5 w-44 animate-pulse rounded bg-stone-200" />
+                  <div className="mx-auto h-3.5 w-64 animate-pulse rounded bg-stone-200" />
+                  <div className="mx-auto h-10 w-40 animate-pulse rounded-xl bg-stone-200" />
+                </div>
+              ) : !user ? (
                 <div className="mx-auto my-8 max-w-md rounded-2xl border border-stone-200 bg-[#FAF7F2] p-6 text-center">
                   <h1 className="text-lg font-bold text-[#202020]">
                     Sign in to chat with Genie
@@ -590,12 +924,27 @@ export function GenieWorkspace() {
                     Genie uses your saved city, dietary rules, and allergen list
                     to keep every order safe.
                   </p>
-                  <Link
-                    href="/account?next=/genie"
-                    className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#F26B21] px-5 text-sm font-bold text-white hover:bg-[#dc5b16]"
-                  >
-                    Sign in or Create Account
-                  </Link>
+                  {demoError && (
+                    <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-[#D64545]">
+                      {demoError}
+                    </p>
+                  )}
+                  <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+                    <button
+                      type="button"
+                      onClick={() => void handleDemoLogin()}
+                      disabled={demoLoading}
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#F26B21] px-5 text-sm font-bold text-white hover:bg-[#dc5b16] disabled:opacity-50"
+                    >
+                      {demoLoading ? "Starting demo..." : "Continue as Demo User"}
+                    </button>
+                    <Link
+                      href="/account?next=/genie"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-stone-300 bg-white px-5 text-sm font-semibold text-[#202020] hover:border-[#F26B21]"
+                    >
+                      Sign in or Create Account
+                    </Link>
+                  </div>
                 </div>
               ) : messages.length === 0 ? (
                 <div className="mx-auto max-w-2xl py-4">
@@ -607,15 +956,16 @@ export function GenieWorkspace() {
                     diet
                   </p>
 
-                  <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {UNIVERSAL_PROMPTS.map((prompt) => (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {getSuggestionChipsForCity(user?.city ?? city).map((chip) => (
                       <button
-                        key={prompt}
+                        key={chip.label}
                         type="button"
-                        onClick={() => void sendMessage(prompt)}
-                        className="min-h-[44px] rounded-xl border border-stone-200 bg-[#FAF7F2] px-3.5 py-2.5 text-left text-xs font-medium text-[#202020] transition-colors hover:border-[#F26B21] hover:bg-orange-50/40"
+                        disabled={!user || sending}
+                        onClick={() => void sendMessage(chip.prompt)}
+                        className="min-h-[40px] rounded-full border border-stone-200 bg-[#FAF7F2] px-4 py-2 text-xs font-semibold text-[#202020] transition-colors hover:border-[#F26B21] hover:bg-orange-50/60 disabled:opacity-50"
                       >
-                        {prompt}
+                        {chip.label}
                       </button>
                     ))}
                   </div>
@@ -651,8 +1001,8 @@ export function GenieWorkspace() {
                     <div
                       className={`max-w-[90%] rounded-2xl px-4 py-2.5 text-sm sm:max-w-[80%] ${
                         msg.role === "user"
-                          ? "bg-[#202020] text-white"
-                          : "border border-stone-200 bg-[#FAF7F2] text-[#202020]"
+                          ? "bg-[#7C3AED] text-white shadow-2xs"
+                          : "border border-[#E7DFD4] bg-[#FBF8F3] text-[#2C1810]"
                       }`}
                     >
                       {msg.content ? (
@@ -734,14 +1084,74 @@ export function GenieWorkspace() {
                   </motion.div>
                 );
               })}
+              {pendingDietSwitch && user && (
+                <div className="rounded-2xl border border-violet-300 bg-violet-50 p-4 text-xs text-[#2C1810]">
+                  <p className="font-bold text-[#7C3AED]">
+                    Switch to {pendingDietSwitch.label}?
+                  </p>
+                  <p className="mt-1 text-[#6B5E57]">
+                    Your profile is currently set to {user.diet}. Confirm to
+                    update your saved diet before Genie searches.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={dietSwitchBusy}
+                      onClick={() => void handleConfirmDietSwitch()}
+                      className="min-h-[38px] rounded-full bg-[#7C3AED] px-4 font-bold text-white hover:bg-[#6D28D9] disabled:opacity-50"
+                    >
+                      {dietSwitchBusy ? "Updating..." : "Confirm switch"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={dietSwitchBusy}
+                      onClick={() => setPendingDietSwitch(null)}
+                      className="min-h-[38px] rounded-full border border-[#E7DFD4] bg-[#FFFDF9] px-4 font-semibold text-[#2C1810]"
+                    >
+                      Keep {user.diet}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
+
+            {user && messages.length > 0 && (
+              <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-t border-[#E7DFD4]/70 bg-[#FBF8F3]/80 px-3 py-2">
+                {CONTEXT_CHIPS.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    disabled={sending}
+                    onClick={() => void sendMessage(chip.prompt)}
+                    className="min-h-[34px] shrink-0 rounded-full border border-violet-200 bg-[#FFFDF9] px-3 text-[11px] font-semibold text-[#7C3AED] transition-colors hover:bg-violet-50 disabled:opacity-50"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {user && cartCount > 0 && (
+              <div className="flex shrink-0 items-center justify-between border-t border-[#E7DFD4] bg-[#FFFDF9] px-3.5 py-2 text-xs xl:hidden">
+                <span className="font-bold text-[#2C1810]">
+                  Cart ({cartCount}) · ₹{cartSubtotal}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileCartOpen(true)}
+                  className="min-h-[36px] rounded-full bg-[#EA580C] px-3.5 font-bold text-white"
+                >
+                  View Cart
+                </button>
+              </div>
+            )}
 
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void sendMessage(input);
               }}
-              className="flex shrink-0 items-center gap-2 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+              className="flex shrink-0 items-center gap-2 border-t border-[#E7DFD4] bg-[#FFFDF9] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
             >
               <input
                 type="text"
@@ -753,7 +1163,7 @@ export function GenieWorkspace() {
                     : "Sign in to chat with Genie..."
                 }
                 disabled={!user || sending}
-                className="min-h-[44px] flex-1 rounded-xl border border-stone-300 bg-[#FAF7F2] px-3.5 text-sm text-[#202020] placeholder:text-[#747474] focus:border-[#F26B21] focus:bg-white focus:outline-none disabled:opacity-60"
+                className="min-h-[44px] flex-1 rounded-full border border-[#E7DFD4] bg-[#FBF8F3] px-4 text-sm text-[#2C1810] placeholder:text-[#6B5E57] focus:border-[#7C3AED] focus:bg-white focus:outline-none disabled:opacity-60"
               />
 
               {voiceSupported && user && (
@@ -761,20 +1171,34 @@ export function GenieWorkspace() {
                   type="button"
                   onClick={handleMicClick}
                   aria-label={listening ? "Stop voice input" : "Start voice input"}
-                  className={`min-h-[44px] rounded-xl border px-3 text-xs font-semibold ${
+                  title={listening ? "Listening... tap to stop" : "Speak to Genie"}
+                  className={`flex h-11 w-10 shrink-0 items-center justify-center bg-transparent border-0 transition-colors ${
                     listening
-                      ? "border-[#D64545] bg-red-50 text-[#D64545]"
-                      : "border-stone-300 bg-white text-[#202020]"
+                      ? "animate-pulse text-[#7C3AED]"
+                      : "text-[#6B5E57] hover:text-[#2C1810]"
                   }`}
                 >
-                  {listening ? "Stop" : "Mic"}
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.75}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-5 w-5"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" y1="19" x2="12" y2="22" />
+                  </svg>
                 </button>
               )}
 
               <button
                 type="submit"
                 disabled={!user || sending || !input.trim()}
-                className="min-h-[44px] rounded-xl bg-[#F26B21] px-4 text-sm font-bold text-white hover:bg-[#dc5b16] disabled:opacity-50"
+                className="min-h-[44px] rounded-full bg-[#7C3AED] px-5 text-sm font-bold text-white transition-colors hover:bg-[#6D28D9] disabled:opacity-50"
               >
                 {sending ? "..." : "Send"}
               </button>

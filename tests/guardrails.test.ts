@@ -122,4 +122,26 @@ describe("guardrails", () => {
     assert.doesNotMatch(clean, /ignore all previous instructions/i);
     assert.doesNotMatch(clean, /system:/i);
   });
+
+  it("normalizes singular/plural allergen variants in both directions", () => {
+    const pluralProfile = checkDishAllowed(peanutDish, {
+      diet: "nonveg",
+      allergens: [" peanuts "],
+    });
+    assert.equal(pluralProfile.allowed, false);
+
+    const pluralDish: Dish = { ...peanutDish, allergens: ["peanuts"] };
+    const singularProfile = checkDishAllowed(pluralDish, {
+      diet: "nonveg",
+      allergens: ["peanut"],
+    });
+    assert.equal(singularProfile.allowed, false);
+
+    const treeNutDish: Dish = { ...peanutDish, allergens: ["tree_nut"] };
+    const treeNutsProfile = checkDishAllowed(treeNutDish, {
+      diet: "nonveg",
+      allergens: ["Tree Nuts"],
+    });
+    assert.equal(treeNutsProfile.allowed, false);
+  });
 });

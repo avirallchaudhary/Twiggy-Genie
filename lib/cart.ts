@@ -1,5 +1,6 @@
 import { getDishById, getRestaurantById } from "./data.ts";
 import { checkBudget, checkDishAllowed } from "./guardrails.ts";
+import { evaluateOrderValidation, type ValidationCheckItem } from "./orders.ts";
 import { clearCart, getCart, saveCart } from "./store.ts";
 import type { Cart, UserProfile } from "./types.ts";
 
@@ -10,6 +11,8 @@ export interface CartActionResult {
   cart?: Cart;
   warning?: string | null;
   requiresReconfirm?: boolean;
+  validationChecks?: ValidationCheckItem[];
+  blockedError?: string | null;
   error?: string;
 }
 
@@ -164,6 +167,15 @@ export async function updateCartQuantity(
     return { ok: false, error: `Dish ${dishId} is not in your cart.` };
   }
 
+  const dish = getDishById(dishId);
+  if (!dish) {
+    return { ok: false, error: `Dish ${dishId} not found.` };
+  }
+  const guardrail = checkDishAllowed(dish, user);
+  if (!guardrail.allowed) {
+    return { ok: false, error: guardrail.reason };
+  }
+
   const nextItems = [...current.items];
   nextItems[idx] = { ...nextItems[idx], quantity };
 
@@ -190,10 +202,13 @@ export async function clearUserCart(userId: string): Promise<Cart> {
 export async function viewCart(user: UserProfile): Promise<CartActionResult> {
   const cart = await getCart(user.id);
   const budget = checkBudget(cart.subtotal, user.budget);
+  const validation = evaluateOrderValidation(cart, user);
   return {
     ok: true,
     cart,
     warning: budget.warning,
     requiresReconfirm: budget.requiresReconfirm,
+    validationChecks: validation.checks,
+    blockedError: validation.firstError,
   };
 }

@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
+import { connection } from "next/server";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Badge } from "@/components/ui/Badge";
 import { isAdminUser, stripPasswordHash, verifyToken } from "@/lib/auth";
@@ -48,6 +49,7 @@ function loadEvalResults(): EvalResults | null {
 }
 
 async function AdminEvalsContent() {
+  await connection();
   const cookieStore = await cookies();
   const token = cookieStore.get("twiggy_session")?.value;
   const verified = token ? verifyToken(token) : null;

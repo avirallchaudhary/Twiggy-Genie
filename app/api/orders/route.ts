@@ -56,7 +56,13 @@ export async function POST(request: Request) {
     const preview = await previewOrder(user);
     if (!preview.ok) {
       return NextResponse.json(
-        { error: preview.error ?? "Preview failed." },
+        {
+          error: preview.error ?? "Preview failed.",
+          validationChecks: preview.validationChecks,
+          restaurantName: preview.restaurantName,
+          items: preview.items,
+          totalAmount: preview.totalAmount,
+        },
         { status: 400 }
       );
     }

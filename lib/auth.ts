@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { findUserById } from "./store.ts";
+import {
+  findUserById,
+  isSessionTokenRevoked,
+  revokeSessionToken,
+} from "./store.ts";
 import type { UserProfile, UserRecord } from "./types.ts";
 
 const TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -64,6 +68,7 @@ export function signToken(userId: string): string {
   const payload = Buffer.from(
     JSON.stringify({
       sub: userId,
+      jti: crypto.randomUUID(),
       iat: nowSec,
       exp: nowSec + TOKEN_TTL_SECONDS,
     })
@@ -77,7 +82,9 @@ export function signToken(userId: string): string {
   return `${payload}.${sig}`;
 }
 
-export function verifyToken(token: string): { userId: string } | null {
+export function verifyToken(
+  token: string
+): { userId: string; jti: string; exp: number } | null {
   const parts = token.split(".");
   if (parts.length !== 2) return null;
 
@@ -96,7 +103,7 @@ export function verifyToken(token: string): { userId: string } | null {
   try {
     const parsed = JSON.parse(
       Buffer.from(payload, "base64url").toString("utf-8")
-    ) as { sub?: unknown; exp?: unknown };
+    ) as { sub?: unknown; jti?: unknown; exp?: unknown };
 
     if (typeof parsed.sub !== "string" || typeof parsed.exp !== "number") {
       return null;
@@ -104,7 +111,11 @@ export function verifyToken(token: string): { userId: string } | null {
     if (Math.floor(Date.now() / 1000) > parsed.exp) {
       return null;
     }
-    return { userId: parsed.sub };
+    const jti =
+      typeof parsed.jti === "string" && parsed.jti.length > 0
+        ? parsed.jti
+        : `legacy_${crypto.createHash("sha256").update(token).digest("hex").slice(0, 32)}`;
+    return { userId: parsed.sub, jti, exp: parsed.exp };
   } catch {
     return null;
   }
@@ -130,17 +141,43 @@ function extractTokenFromRequest(request: Request): string | null {
   return null;
 }
 
-export async function getAuthenticatedUser(
-  request: Request
+export async function getAuthenticatedUserFromToken(
+  token: string | undefined | null
 ): Promise<UserProfile | null> {
-  const token = extractTokenFromRequest(request);
   if (!token) return null;
 
   const verified = verifyToken(token);
   if (!verified) return null;
 
-  const user = await findUserById(verified.userId);
-  return user ? stripPasswordHash(user) : null;
+  // Fail closed if revocation check or user lookup errors.
+  try {
+    const revoked = await isSessionTokenRevoked(verified.jti);
+    if (revoked) return null;
+
+    const user = await findUserById(verified.userId);
+    return user ? stripPasswordHash(user) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function revokeSessionFromRequest(
+  request: Request
+): Promise<void> {
+  const token = extractTokenFromRequest(request);
+  if (!token) return;
+
+  const verified = verifyToken(token);
+  if (!verified) return;
+
+  await revokeSessionToken(verified.jti, verified.userId, verified.exp);
+}
+
+export async function getAuthenticatedUser(
+  request: Request
+): Promise<UserProfile | null> {
+  const token = extractTokenFromRequest(request);
+  return getAuthenticatedUserFromToken(token);
 }
 
 export function isAdminUser(user: UserProfile | null): boolean {

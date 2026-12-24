@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { getDishById, getRestaurantById } from "./data.ts";
-import { checkBudget, checkDishAllowed } from "./guardrails.ts";
+import { checkBudget, checkDishAllowed, hasAllergenConflict } from "./guardrails.ts";
 import {
   deleteConfirmation,
   getCart,
@@ -30,6 +30,13 @@ export function hashCart(cart: Cart): string {
   return crypto.createHash("sha256").update(payload).digest("hex");
 }
 
+export interface ValidationCheckItem {
+  key: "diet" | "allergy" | "budget";
+  label: string;
+  status: "pass" | "fail" | "unavailable";
+  reason: string | null;
+}
+
 export interface PreviewOrderResult {
   ok: boolean;
   confirmationId?: string;
@@ -39,7 +46,71 @@ export interface PreviewOrderResult {
   totalAmount?: number;
   requiresReconfirm?: boolean;
   warning?: string | null;
+  validationChecks?: ValidationCheckItem[];
   error?: string;
+}
+
+export function evaluateOrderValidation(
+  cart: Cart,
+  user: UserProfile
+): {
+  checks: ValidationCheckItem[];
+  safetyPassed: boolean;
+  firstError: string | null;
+  budgetResult: ReturnType<typeof checkBudget>;
+} {
+  let dietReason: string | null = null;
+  let allergyReason: string | null = null;
+  let dishMissing = false;
+
+  for (const item of cart.items) {
+    const dish = getDishById(item.dishId);
+    if (!dish) {
+      dishMissing = true;
+      if (!dietReason) dietReason = `Dish ${item.dishId} is no longer available.`;
+      continue;
+    }
+    if (dish.price !== item.price && !dietReason) {
+      dietReason = `Price changed for ${dish.name}. Please re-add it to your cart.`;
+    }
+    const allergyErr = hasAllergenConflict(dish, user.allergens ?? []);
+    if (allergyErr && !allergyReason) {
+      allergyReason = allergyErr;
+    }
+    const dishCheck = checkDishAllowed(dish, { diet: user.diet, allergens: [] });
+    if (!dishCheck.allowed && !dietReason) {
+      dietReason = dishCheck.reason;
+    }
+  }
+
+  const budgetResult = checkBudget(cart.subtotal, user.budget);
+
+  const dietCheck: ValidationCheckItem = dishMissing
+    ? { key: "diet", label: "Diet", status: "unavailable", reason: dietReason }
+    : dietReason
+      ? { key: "diet", label: "Diet", status: "fail", reason: dietReason }
+      : { key: "diet", label: "Diet", status: "pass", reason: null };
+
+  const allergyCheck: ValidationCheckItem = dishMissing
+    ? { key: "allergy", label: "Allergy", status: "unavailable", reason: "Dish data unavailable." }
+    : allergyReason
+      ? { key: "allergy", label: "Allergy", status: "fail", reason: allergyReason }
+      : { key: "allergy", label: "Allergy", status: "pass", reason: null };
+
+  const budgetCheck: ValidationCheckItem = !Number.isFinite(user.budget)
+    ? { key: "budget", label: "Budget", status: "unavailable", reason: "Budget preference unavailable." }
+    : budgetResult.overBudget
+      ? { key: "budget", label: "Budget", status: "fail", reason: budgetResult.warning }
+      : { key: "budget", label: "Budget", status: "pass", reason: null };
+
+  const checks = [dietCheck, allergyCheck, budgetCheck];
+  const firstError = allergyReason ?? dietReason;
+  return {
+    checks,
+    safetyPassed: !dishMissing && !allergyReason && !dietReason,
+    firstError,
+    budgetResult,
+  };
 }
 
 export async function previewOrder(
@@ -58,25 +129,19 @@ export async function previewOrder(
     };
   }
 
-  // Re-check guardrails and authoritative prices at preview time.
-  for (const item of cart.items) {
-    const dish = getDishById(item.dishId);
-    if (!dish) {
-      return { ok: false, error: `Dish ${item.dishId} is no longer available.` };
-    }
-    if (dish.price !== item.price) {
-      return {
-        ok: false,
-        error: `Price changed for ${dish.name}. Please re-add it to your cart.`,
-      };
-    }
-    const check = checkDishAllowed(dish, user);
-    if (!check.allowed) {
-      return { ok: false, error: check.reason };
-    }
+  const validation = evaluateOrderValidation(cart, user);
+  if (!validation.safetyPassed) {
+    return {
+      ok: false,
+      restaurantName: cart.restaurantName,
+      items: cart.items,
+      totalAmount: cart.subtotal,
+      validationChecks: validation.checks,
+      error: validation.firstError ?? "Order failed safety validation.",
+    };
   }
 
-  const budget = checkBudget(cart.subtotal, user.budget);
+  const budget = validation.budgetResult;
   const now = Date.now();
   const confirmation: Confirmation = {
     id: `conf_${crypto.randomUUID()}`,
@@ -100,6 +165,7 @@ export async function previewOrder(
     totalAmount: cart.subtotal,
     requiresReconfirm: budget.requiresReconfirm,
     warning: budget.warning,
+    validationChecks: validation.checks,
   };
 }
 
@@ -155,6 +221,24 @@ export async function placeOrder(
       ok: false,
       error: `${cart.restaurantName ?? "This restaurant"} is closed and cannot take orders.`,
     };
+  }
+
+  // Revalidate every cart item's diet, allergen, and price guardrails at order placement time.
+  for (const item of cart.items) {
+    const dish = getDishById(item.dishId);
+    if (!dish) {
+      return { ok: false, error: `Dish ${item.dishId} is no longer available.` };
+    }
+    if (dish.price !== item.price) {
+      return {
+        ok: false,
+        error: `Price changed for ${dish.name}. Please re-add it to your cart.`,
+      };
+    }
+    const check = checkDishAllowed(dish, user);
+    if (!check.allowed) {
+      return { ok: false, error: check.reason };
+    }
   }
 
   if (conf.requiresReconfirm && !reconfirmOverLimit) {
