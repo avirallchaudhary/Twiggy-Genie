@@ -136,15 +136,24 @@ describe("Priority 4 checkout preview validation checklist", () => {
     assert.equal(added.ok, true);
 
     const preview = await previewOrder(user);
-    assert.equal(preview.ok, true);
+    assert.equal(preview.ok, false);
     assert.equal(preview.requiresReconfirm, true);
     const budget = preview.validationChecks?.find((c) => c.key === "budget");
     assert.equal(budget?.status, "fail");
 
-    const blockedPlace = await placeOrder(user, preview.confirmationId!, false);
+    const blockedPlace = await placeOrder(user, preview.confirmationId ?? "conf_any", true);
     assert.equal(blockedPlace.ok, false);
 
-    const okPlace = await placeOrder(user, preview.confirmationId!, true);
+    // Raising budget explicitly above subtotal allows preview + requires >Rs 2,000 reconfirm
+    const higherBudgetUser = { ...user, budget: dish.price * qty + 500 };
+    const okPreview = await previewOrder(higherBudgetUser);
+    assert.equal(okPreview.ok, true);
+    assert.equal(okPreview.requiresReconfirm, true);
+
+    const missingReconfirm = await placeOrder(higherBudgetUser, okPreview.confirmationId!, false);
+    assert.equal(missingReconfirm.ok, false);
+
+    const okPlace = await placeOrder(higherBudgetUser, okPreview.confirmationId!, true);
     assert.equal(okPlace.ok, true);
   });
 });

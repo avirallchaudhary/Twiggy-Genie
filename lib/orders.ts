@@ -130,18 +130,21 @@ export async function previewOrder(
   }
 
   const validation = evaluateOrderValidation(cart, user);
-  if (!validation.safetyPassed) {
+  const budget = validation.budgetResult;
+  if (!validation.safetyPassed || budget.overBudget) {
     return {
       ok: false,
       restaurantName: cart.restaurantName,
       items: cart.items,
       totalAmount: cart.subtotal,
+      requiresReconfirm: budget.requiresReconfirm,
+      warning: budget.warning,
       validationChecks: validation.checks,
-      error: validation.firstError ?? "Order failed safety validation.",
+      error:
+        validation.firstError ??
+        `Order total Rs ${cart.subtotal} exceeds your maximum budget of Rs ${user.budget}. Remove items or update your budget before placing this order.`,
     };
   }
-
-  const budget = validation.budgetResult;
   const now = Date.now();
   const confirmation: Confirmation = {
     id: `conf_${crypto.randomUUID()}`,
@@ -239,6 +242,15 @@ export async function placeOrder(
     if (!check.allowed) {
       return { ok: false, error: check.reason };
     }
+  }
+
+  // Enforce hard budget limit at order placement regardless of reconfirmation or stale preview.
+  const budgetCheck = checkBudget(cart.subtotal, user.budget);
+  if (budgetCheck.overBudget) {
+    return {
+      ok: false,
+      error: `Order total Rs ${cart.subtotal} exceeds your maximum budget of Rs ${user.budget}. Remove items or update your budget before placing this order.`,
+    };
   }
 
   if (conf.requiresReconfirm && !reconfirmOverLimit) {

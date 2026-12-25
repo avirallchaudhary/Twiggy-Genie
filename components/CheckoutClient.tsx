@@ -203,7 +203,7 @@ export function CheckoutClient() {
               </p>
             )}
 
-            {preview.requiresReconfirm && (
+            {preview.requiresReconfirm && !preview.blockedError && overBudgetBy === 0 && (
               <label className="flex min-h-[44px] items-center gap-2.5 rounded-xl border border-[#E7DFD4] bg-[#FBF8F3] px-3.5 text-xs font-semibold text-[#2C1810]">
                 <input
                   type="checkbox"
@@ -239,6 +239,7 @@ export function CheckoutClient() {
                 disabled={
                   placing ||
                   Boolean(preview.blockedError) ||
+                  overBudgetBy > 0 ||
                   !preview.confirmationId ||
                   (preview.requiresReconfirm && !reconfirm)
                 }

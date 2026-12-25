@@ -338,11 +338,15 @@ export function ConnectAiClient() {
             5. Verify Connection
           </h2>
           <p className="mt-1 text-xs text-[#6B5E57]">
-            Run MCP Inspector against{" "}
+            Run MCP Inspector against the production endpoint{" "}
+            <code className="rounded bg-[#F4EFE6] px-1 py-0.5 text-[#2C1810]">
+              https://twiggy-genie-pink-three.vercel.app/mcp
+            </code>{" "}
+            (or{" "}
             <code className="rounded bg-[#F4EFE6] px-1 py-0.5 text-[#2C1810]">
               http://localhost:3000/mcp
             </code>{" "}
-            or execute the automated MCP integration suite:
+            for local development) or execute the automated MCP integration suite:
           </p>
           <CopySnippet
             id="inspect-cmd"

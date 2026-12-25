@@ -40,10 +40,10 @@ describe("priority 4: checkout preview validation checklist", () => {
     assert.equal(okPreview.ok, true);
     assert.ok(okPreview.validationChecks?.every((c) => c.status === "pass"));
 
-    // Over-budget check
+    // Over-budget check -> blocked at preview with budget fail reason
     const lowBudgetUser = { ...user, budget: 10 };
     const lowPreview = await previewOrder(lowBudgetUser);
-    assert.equal(lowPreview.ok, true);
+    assert.equal(lowPreview.ok, false);
     const budgetCheck = lowPreview.validationChecks?.find((c) => c.key === "budget");
     assert.equal(budgetCheck?.status, "fail");
     assert.ok(budgetCheck?.reason);
