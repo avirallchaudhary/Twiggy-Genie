@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import { isSupportedCity, SUPPORTED_CITIES } from "@/lib/cities";
 import type { UserProfile } from "@/lib/types";
+import { isAddressMatchingCity } from "./address";
 
 interface LocationModalProps {
   user: UserProfile | null;
@@ -31,12 +32,16 @@ export function LocationModal({
 
     setSaving(true);
     try {
+      const candidate = address.trim() || user.address;
+      const nextAddress = isAddressMatchingCity(candidate, city)
+        ? candidate
+        : "";
       const res = await fetch("/api/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           city,
-          address: address.trim() || user.address,
+          address: nextAddress,
         }),
       });
       if (res.ok) {

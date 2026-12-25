@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { ValidationCheckItem } from "@/lib/orders";
 import type { Cart, UserProfile } from "@/lib/types";
-import { formatDeliveryAddress } from "./address";
+import { formatDeliveryAddress, isAddressMatchingCity } from "./address";
 import { deriveOverBudgetBy } from "./cart-budget";
 import { AppFooter } from "./AppFooter";
 import { AppHeader } from "./AppHeader";
@@ -346,6 +346,16 @@ export function CartPageClient() {
                 checks={cartChecks}
                 addressSummary={formatDeliveryAddress(user.address, user.city)}
               />
+
+              {!isAddressMatchingCity(user.address, user.city) && (
+                <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                  Saved address ({user.address}) is in another city.{" "}
+                  <Link href="/account" className="font-bold underline">
+                    Update address for {user.city}
+                  </Link>
+                  .
+                </p>
+              )}
 
               {hasSafetyViolation && blockedError && (
                 <p

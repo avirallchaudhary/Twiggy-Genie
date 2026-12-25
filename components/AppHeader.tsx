@@ -63,17 +63,23 @@ export function AppHeader({
                 Deliver to
               </span>
               <span className="flex items-center gap-1 whitespace-nowrap text-xs font-bold text-[#2C1810]">
-                <span>{city}</span>
-                <span aria-hidden="true" className="text-[#6B5E57]">
-                  ▾
-                </span>
+                {loadingAuth ? (
+                  <span className="inline-block h-3.5 w-16 animate-pulse rounded bg-stone-200" />
+                ) : (
+                  <>
+                    <span>{city}</span>
+                    <span aria-hidden="true" className="text-[#6B5E57]">
+                      ▾
+                    </span>
+                  </>
+                )}
               </span>
             </button>
           </div>
 
           <form
             onSubmit={handleSearch}
-            className="hidden min-w-0 max-w-[210px] flex-1 items-center md:flex lg:max-w-md"
+            className="hidden min-w-0 max-w-[220px] flex-1 items-center lg:flex xl:max-w-md"
           >
             <div className="flex h-10 w-full min-w-0 items-center rounded-full border border-[#E7DFD4] bg-[#FFFDF9]/95 px-3 shadow-2xs transition-colors focus-within:border-[#EA580C] lg:h-11 lg:px-4">
               <svg
@@ -108,40 +114,53 @@ export function AppHeader({
 
           <nav
             aria-label="Main navigation"
-            className="flex shrink-0 items-center gap-1 lg:gap-2"
+            className="flex shrink-0 items-center gap-1.5 lg:gap-2"
           >
-            <Link
-              href="/search"
-              className={`hidden min-h-[40px] items-center rounded-full px-2.5 text-xs font-semibold transition-colors md:inline-flex lg:px-3.5 ${
-                pathname === "/search"
-                  ? "bg-[#ECFCCB] text-[#3F6212] ring-1 ring-[#84CC16]/50"
-                  : "text-[#2C1810] hover:bg-[#F4EFE6]"
-              }`}
-            >
-              Search
-            </Link>
+            <div className="hidden items-center gap-1 rounded-full border border-[#E7DFD4] bg-[#FFFDF9]/90 p-1 shadow-2xs backdrop-blur-md md:inline-flex">
+              <Link
+                href="/"
+                className={`inline-flex min-h-[34px] items-center rounded-full px-3 text-xs font-semibold transition-colors ${
+                  pathname === "/"
+                    ? "bg-[#D7FF55] font-bold text-[#2C1810]"
+                    : "text-[#2C1810] hover:bg-[#F4EFE6]"
+                }`}
+              >
+                Home
+              </Link>
 
-            <Link
-              href="/genie"
-              className={`hidden min-h-[40px] items-center whitespace-nowrap rounded-full px-2.5 text-xs font-semibold transition-colors md:inline-flex lg:px-3.5 ${
-                pathname === "/genie"
-                  ? "bg-violet-100 text-[#7C3AED] ring-1 ring-violet-300"
-                  : "text-[#2C1810] hover:bg-violet-50 hover:text-[#7C3AED]"
-              }`}
-            >
-              Genie AI
-            </Link>
+              <Link
+                href="/search"
+                className={`inline-flex min-h-[34px] items-center rounded-full px-3 text-xs font-semibold transition-colors ${
+                  pathname === "/search"
+                    ? "bg-[#D7FF55] font-bold text-[#2C1810]"
+                    : "text-[#2C1810] hover:bg-[#F4EFE6]"
+                }`}
+              >
+                Search
+              </Link>
 
-            <Link
-              href="/orders"
-              className={`hidden min-h-[40px] items-center rounded-full px-2.5 text-xs font-semibold transition-colors md:inline-flex lg:px-3.5 ${
-                pathname.startsWith("/orders")
-                  ? "bg-[#ECFCCB] text-[#3F6212] ring-1 ring-[#84CC16]/50"
-                  : "text-[#2C1810] hover:bg-[#F4EFE6]"
-              }`}
-            >
-              Orders
-            </Link>
+              <Link
+                href="/genie"
+                className={`inline-flex min-h-[34px] items-center whitespace-nowrap rounded-full px-3 text-xs font-semibold transition-colors ${
+                  pathname === "/genie"
+                    ? "bg-[#813CE8] font-bold text-white"
+                    : "text-[#2C1810] hover:bg-violet-50 hover:text-[#813CE8]"
+                }`}
+              >
+                Genie
+              </Link>
+
+              <Link
+                href="/orders"
+                className={`inline-flex min-h-[34px] items-center rounded-full px-3 text-xs font-semibold transition-colors ${
+                  pathname.startsWith("/orders")
+                    ? "bg-[#D7FF55] font-bold text-[#2C1810]"
+                    : "text-[#2C1810] hover:bg-[#F4EFE6]"
+                }`}
+              >
+                Orders
+              </Link>
+            </div>
 
             <Link
               href="/cart"

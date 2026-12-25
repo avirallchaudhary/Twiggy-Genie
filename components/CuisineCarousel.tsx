@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { FoodImage } from "./ui/FoodImage";
 
 export interface CuisineCategoryItem {
@@ -101,14 +102,18 @@ export function CuisineCarousel({ city = "Bengaluru", onSelectCuisine }: Cuisine
           onScroll={updateScrollButtons}
           className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 sm:gap-6"
         >
-          {orderedCategories.map((cat) => {
+          {orderedCategories.map((cat, idx) => {
             const unavailable = missing.has(cat.cuisine);
             return (
-              <button
+              <motion.button
                 key={cat.label}
                 type="button"
+                initial={{ opacity: 0.9, scale: 0.97 }}
+                whileInView={{ opacity: 1, scale: 1 }}
+                viewport={{ once: true, amount: 0.15 }}
+                transition={{ duration: 0.25, delay: Math.min(idx * 0.03, 0.18) }}
                 onClick={() => onSelectCuisine(cat.cuisine)}
-                className={`group flex w-28 shrink-0 snap-start flex-col items-center gap-2 text-center sm:w-36 ${
+                className={`group flex w-28 shrink-0 snap-start flex-col items-center gap-2 text-center sm:w-36 md:!opacity-100 md:!transform-none ${
                   unavailable ? "opacity-55" : ""
                 }`}
               >
@@ -128,7 +133,7 @@ export function CuisineCarousel({ city = "Bengaluru", onSelectCuisine }: Cuisine
                     Not in {city}
                   </span>
                 )}
-              </button>
+              </motion.button>
             );
           })}
         </div>

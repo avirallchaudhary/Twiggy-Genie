@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { motion } from "motion/react";
 import { buildCollectionHref, CURATED_COLLECTIONS } from "@/lib/collections";
+import { CITY_HERO_TARGETS } from "@/lib/hero-dishes";
 import type { Cart, UserProfile } from "@/lib/types";
 import { AppFooter } from "./AppFooter";
 import { AppHeader } from "./AppHeader";
@@ -11,6 +13,7 @@ import { BudgetDrawer } from "./BudgetDrawer";
 import { CuisineCarousel } from "./CuisineCarousel";
 import { DishCard, type DishCardData } from "./DishCard";
 import { groupDishVariants } from "./dish-variants";
+import { HomeHero } from "./HomeHero";
 import { RestaurantCard, type RestaurantCardData } from "./RestaurantCard";
 import { FoodImage } from "./ui/FoodImage";
 
@@ -23,6 +26,7 @@ export function HomeClient() {
 
   const [restaurants, setRestaurants] = useState<RestaurantCardData[]>([]);
   const [dishes, setDishes] = useState<DishCardData[]>([]);
+  const [carouselPool, setCarouselPool] = useState<DishCardData[]>([]);
   const [loadingFeed, setLoadingFeed] = useState(true);
 
   const [searchInput, setSearchInput] = useState("");
@@ -31,6 +35,61 @@ export function HomeClient() {
     undefined
   );
   const [toast, setToast] = useState<string | null>(null);
+  const [mobileFolded, setMobileFolded] = useState(false);
+  const reducedMotion = useSyncExternalStore(
+    (onStoreChange) => {
+      if (typeof window === "undefined") return () => {};
+      const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+      mq.addEventListener("change", onStoreChange);
+      return () => mq.removeEventListener("change", onStoreChange);
+    },
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () => false
+  );
+  const nextSectionRef = useRef<HTMLDivElement | null>(null);
+  const hasFoldedRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || hasFoldedRef.current) return;
+    if (window.innerWidth >= 1024) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const target = nextSectionRef.current;
+    if (!target) return;
+
+    const triggerFold = () => {
+      if (hasFoldedRef.current) return;
+      if (window.scrollY > 12) {
+        hasFoldedRef.current = true;
+        setMobileFolded(true);
+        observer.disconnect();
+        window.removeEventListener("scroll", onScroll);
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry?.isIntersecting) {
+          triggerFold();
+        }
+      },
+      { threshold: 0.08 }
+    );
+    const onScroll = () => {
+      const rect = target.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.92) {
+        triggerFold();
+      }
+    };
+    observer.observe(target);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -60,7 +119,33 @@ export function HomeClient() {
           dishes?: DishCardData[];
         };
         setRestaurants((json.restaurants ?? []).slice(0, 6));
-        setDishes((json.dishes ?? []).slice(0, 6));
+        const allDishes = json.dishes ?? [];
+        const orderableDishes = allDishes.filter((d) => !d.not_orderable);
+        setDishes(orderableDishes.slice(0, 6));
+
+        const targetKeywords = CITY_HERO_TARGETS[targetCity] ?? [];
+        const missingKeywords = targetKeywords.filter(
+          (kw) => !allDishes.some((d) => d.name.toLowerCase().includes(kw))
+        );
+        if (missingKeywords.length > 0) {
+          const extraLists = await Promise.all(
+            missingKeywords.map(async (kw) => {
+              const p = new URLSearchParams({
+                city: targetCity,
+                openOnly: "true",
+                q: kw,
+              });
+              if (maxPrice !== undefined) p.set("maxPrice", String(maxPrice));
+              const r = await fetch(`/api/search?${p.toString()}`);
+              if (!r.ok) return [] as DishCardData[];
+              const j = (await r.json()) as { dishes?: DishCardData[] };
+              return (j.dishes ?? []).slice(0, 4);
+            })
+          );
+          setCarouselPool([...extraLists.flat(), ...allDishes]);
+        } else {
+          setCarouselPool(allDishes);
+        }
       } finally {
         setLoadingFeed(false);
       }
@@ -153,112 +238,40 @@ export function HomeClient() {
         </div>
       )}
 
-      <main className="flex-1">
-        <section className="bg-[#2C1810] px-4 py-10 text-[#FBF8F3] sm:py-14">
-          <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 lg:grid-cols-12">
-            <div className="lg:col-span-7">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#FB923C]">
-                Smart food discovery in {city}
-              </p>
-              <h1 className="mt-2 hidden text-3xl font-extrabold tracking-tight text-[#FFFDF9] sm:block sm:text-4xl">
-                Order food that fits your diet, allergies, and budget.
-              </h1>
-              <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-[#FFFDF9] sm:hidden">
-                What are you craving today?
-              </h1>
-              <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#E7DFD4] sm:text-base">
-                Browse verified menus, filter by exact price, or talk to Genie
-                AI in English and Hinglish. Every dish is checked on the server
-                before it reaches your cart.
-              </p>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const params = new URLSearchParams({ city });
-                  if (searchInput.trim()) params.set("q", searchInput.trim());
-                  if (selectedBudget !== undefined) {
-                    params.set("maxPrice", String(selectedBudget));
-                  }
-                  router.push(`/search?${params.toString()}`);
-                }}
-                className="mt-6 flex flex-col gap-2.5 sm:flex-row"
-              >
-                <input
-                  type="search"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search dishes or restaurants (e.g. dosa, biryani)"
-                  className="min-h-[46px] flex-1 rounded-full border border-white/15 bg-[#FFFDF9] px-4 text-sm text-[#2C1810] placeholder:text-[#6B5E57] focus:border-[#EA580C] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setBudgetOpen(true)}
-                  className="min-h-[46px] rounded-full border border-white/20 bg-white/10 px-5 text-xs font-bold text-[#FFFDF9] backdrop-blur-xs transition-colors hover:border-[#FB923C] hover:bg-white/15"
-                >
-                  {selectedBudget !== undefined
-                    ? `Budget: ≤ ₹${selectedBudget}`
-                    : "Select budget"}
-                </button>
-                <button
-                  type="submit"
-                  className="min-h-[46px] rounded-full bg-[#EA580C] px-7 text-sm font-bold text-white transition-colors hover:bg-[#c2410c]"
-                >
-                  Search
-                </button>
-              </form>
-
-              <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                <Link
-                  href="/genie"
-                  className="inline-flex min-h-[44px] items-center rounded-full bg-[#7C3AED] px-5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#6D28D9]"
-                >
-                  Open Genie AI Workspace ›
-                </Link>
-                <Link
-                  href={`/search?city=${encodeURIComponent(city)}&vegType=veg`}
-                  className="inline-flex min-h-[44px] items-center rounded-full border border-white/20 bg-white/10 px-4 text-xs font-semibold text-[#FBF8F3] transition-colors hover:border-[#84CC16] hover:bg-[#84CC16]/20"
-                >
-                  Pure Veg in {city}
-                </Link>
-                <Link
-                  href={`/search?city=${encodeURIComponent(city)}&jain=true`}
-                  className="inline-flex min-h-[44px] items-center rounded-full border border-white/20 bg-white/10 px-4 text-xs font-semibold text-[#FBF8F3] transition-colors hover:border-[#84CC16] hover:bg-[#84CC16]/20"
-                >
-                  Jain-friendly
-                </Link>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 lg:col-span-5">
-              <div className="relative h-44 overflow-hidden rounded-2xl shadow-sm">
-                <FoodImage
-                  label="biryani"
-                  alt="Hyderabadi dum biryani"
-                  sizes="260px"
-                  priority
-                />
-              </div>
-              <div className="relative mt-5 h-44 overflow-hidden rounded-2xl shadow-sm">
-                <FoodImage
-                  label="south indian"
-                  alt="Masala dosa with chutney and sambar"
-                  sizes="260px"
-                  priority
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <CuisineCarousel
+      <main className="flex-1 pb-mobile-nav">
+        <HomeHero
+          key={`${user?.id ?? "guest"}-${user?.diet ?? "veg"}-${user?.budget ?? 500}`}
           city={city}
-          onSelectCuisine={(cuisine) =>
-            router.push(
-              `/search?city=${encodeURIComponent(city)}&cuisine=${encodeURIComponent(cuisine)}`
-            )
-          }
+          user={user}
+          loadingAuth={loadingAuth}
+          dishes={carouselPool.length > 0 ? carouselPool : groupedDishes.map((g) => g.dish)}
+          loadingFeed={loadingFeed}
+          searchInput={searchInput}
+          onSearchInputChange={setSearchInput}
+          selectedBudget={selectedBudget}
+          onOpenBudget={() => setBudgetOpen(true)}
+          mobileFolded={mobileFolded}
+          reducedMotion={reducedMotion}
         />
+
+        <div
+          ref={nextSectionRef}
+          data-mobile-fold-next
+          className={`relative z-10 -mt-3 rounded-t-[28px] bg-[#FBF8F3] pt-2 shadow-[0_-14px_30px_-14px_rgba(50,23,15,0.2)] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] lg:mt-0 lg:rounded-none lg:bg-transparent lg:pt-0 lg:shadow-none ${
+            mobileFolded || reducedMotion
+              ? "translate-y-0"
+              : "translate-y-3 lg:translate-y-0"
+          }`}
+        >
+          <CuisineCarousel
+            city={city}
+            onSelectCuisine={(cuisine) =>
+              router.push(
+                `/search?city=${encodeURIComponent(city)}&cuisine=${encodeURIComponent(cuisine)}`
+              )
+            }
+          />
+        </div>
 
         <section className="mx-auto max-w-7xl px-4 py-10">
           <div className="flex items-baseline justify-between">
@@ -294,12 +307,29 @@ export function HomeClient() {
             </div>
           ) : (
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {restaurants.map((r) => (
-                <RestaurantCard
+              {restaurants.map((r, idx) => (
+                <motion.div
                   key={r.id}
-                  restaurant={r}
-                  href={`/restaurants/${encodeURIComponent(r.id)}`}
-                />
+                  className="md:!opacity-100 md:!transform-none"
+                  initial={reducedMotion ? false : { opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.15 }}
+                  transition={
+                    reducedMotion
+                      ? { duration: 0 }
+                      : {
+                          type: "spring",
+                          stiffness: 280,
+                          damping: 24,
+                          delay: Math.min(idx * 0.06, 0.3),
+                        }
+                  }
+                >
+                  <RestaurantCard
+                    restaurant={r}
+                    href={`/restaurants/${encodeURIComponent(r.id)}`}
+                  />
+                </motion.div>
               ))}
             </div>
           )}

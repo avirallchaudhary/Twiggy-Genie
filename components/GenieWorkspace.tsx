@@ -185,6 +185,7 @@ export function GenieWorkspace() {
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const chatAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
 
   const [cart, setCart] = useState<Cart | null>(null);
   const [cartWarning, setCartWarning] = useState<string | null>(null);
@@ -331,17 +332,6 @@ export function GenieWorkspace() {
       }
     })();
   }, [refreshCart, refreshChatHistory]);
-
-  useEffect(() => {
-    if (!loadingAuth && user && pendingQueryRef.current) {
-      const q = pendingQueryRef.current;
-      pendingQueryRef.current = null;
-      if (typeof window !== "undefined") {
-        window.history.replaceState(null, "", "/genie");
-      }
-      void sendMessageRef.current(q);
-    }
-  }, [loadingAuth, user]);
 
   useEffect(() => {
     latestReplyRef.current?.scrollIntoView({
@@ -525,7 +515,7 @@ export function GenieWorkspace() {
           if (!eventLine || !dataLine) continue;
 
           const eventName = eventLine.slice(6).trim();
-          const payload = JSON.parse(dataLine.slice(5).trim()) as {
+          let payload: {
             mode?: "gemini" | "demo";
             tool?: string;
             summary?: string;
@@ -536,10 +526,29 @@ export function GenieWorkspace() {
             warning?: string | null;
             error?: string;
           };
+          try {
+            payload = JSON.parse(dataLine.slice(5).trim()) as typeof payload;
+          } catch {
+            continue;
+          }
 
           if (eventName === "mode" && payload.mode === "demo") {
             setDemoMode(true);
           } else if (eventName === "tool_result") {
+            if (
+              payload.ok &&
+              payload.data &&
+              typeof payload.data === "object" &&
+              "cart" in payload.data &&
+              payload.data.cart
+            ) {
+              setCart(payload.data.cart as Cart);
+              if ("warning" in payload.data) {
+                setCartWarning(
+                  (payload.data.warning as string | null | undefined) ?? null
+                );
+              }
+            }
             updateActiveMessages(
               (prev) =>
                 prev.map((m) =>
@@ -626,7 +635,7 @@ export function GenieWorkspace() {
             if (payload.cart) setCart(payload.cart);
             setCartWarning(payload.warning ?? null);
           } else if (eventName === "error" && payload.error) {
-            showToast(payload.error, true);
+            markAssistantError(payload.error);
           }
         }
       }
@@ -635,7 +644,15 @@ export function GenieWorkspace() {
         behavior: "smooth",
         block: "start",
       });
-    } catch {
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (
+        !timedOut &&
+        err instanceof DOMException &&
+        err.name === "AbortError"
+      ) {
+        return;
+      }
       markAssistantError(
         timedOut
           ? "Genie timed out after 30 seconds. Please retry."
@@ -652,7 +669,9 @@ export function GenieWorkspace() {
   };
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       chatAbortRef.current?.abort();
     };
   }, []);
@@ -660,6 +679,17 @@ export function GenieWorkspace() {
   useEffect(() => {
     sendMessageRef.current = sendMessage;
   });
+
+  useEffect(() => {
+    if (!loadingAuth && user && pendingQueryRef.current) {
+      const q = pendingQueryRef.current;
+      pendingQueryRef.current = null;
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", "/genie");
+      }
+      void sendMessageRef.current(q);
+    }
+  }, [loadingAuth, user]);
 
   const handleAddDish = async (dish: DishCardItem): Promise<boolean> => {
     const res = await fetch("/api/cart", {

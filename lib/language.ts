@@ -75,8 +75,9 @@ export function detectConversationLanguage(
     const detected = detectMessageLanguage(trimmed);
     if (detected !== "english") {
       active = detected;
-    } else if (trimmed.split(/\s+/).length >= 5) {
-      // A full English sentence switches back to English; short replies keep prior language.
+    } else if (trimmed.split(/\s+/).length >= 2) {
+      // Any multi-word English message switches back to English immediately;
+      // only 1-word confirmations/IDs (e.g. "yes", "R001") inherit prior language.
       active = "english";
     }
   }

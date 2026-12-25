@@ -110,6 +110,12 @@ const NO_PHOTO_DISHES = [
   "kachori",
   "chettinad",
   "crab",
+  "upma",
+  "pongal",
+  "uttapam",
+  "medu vada",
+  "idli",
+  "lemon rice",
 ];
 
 export function getFoodImageSrc(

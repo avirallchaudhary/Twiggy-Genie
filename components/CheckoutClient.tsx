@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ValidationCheckItem } from "@/lib/orders";
 import type { CartItem, Order, UserProfile } from "@/lib/types";
-import { formatDeliveryAddress } from "./address";
+import { formatDeliveryAddress, isAddressMatchingCity } from "./address";
 import { AppFooter } from "./AppFooter";
 import { AppHeader } from "./AppHeader";
 import { ValidationChecklist } from "./ValidationChecklist";
@@ -152,6 +152,15 @@ export function CheckoutClient() {
                 {user.name || user.email} ·{" "}
                 {formatDeliveryAddress(user.address, user.city)}
               </p>
+              {!isAddressMatchingCity(user.address, user.city) && (
+                <p className="mt-1.5 text-xs font-medium text-amber-800">
+                  Saved address belongs to another city.{" "}
+                  <Link href="/account" className="font-bold underline">
+                    Update address for {user.city}
+                  </Link>
+                  .
+                </p>
+              )}
             </div>
 
             <div>

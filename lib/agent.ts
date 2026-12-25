@@ -57,7 +57,7 @@ interface GeminiResponse {
 
 function parseBudgetFromText(text: string): number | undefined {
   if (
-    /(?:under|below|within|max|budget|worth|ke\s*andar|se\s*kam|tak|lakh|lac|crore|thousand|haza+r|rs\.?|₹)/i.test(
+    /(?:under|below|within|max|budget|worth|sirf|only|ke\s*andar|se\s*kam|tak|lakh|lac|crore|thousand|haza+r|rs\.?|₹)/i.test(
       text
     )
   ) {
@@ -68,11 +68,45 @@ function parseBudgetFromText(text: string): number | undefined {
   }
 
   const postfix =
-    /\b(\d[\d,]*)\s*(?:rs\.?|₹|rupaye|rupees)?\s*(?:ke\s*andar|se\s*kam|me|mein|tak)\b/i.exec(
+    /\b(\d[\d,]*)\s*(?:rs\.?|₹|rupaye|rupees)?\s*(?:ke\s*andar|se\s*kam|me|mein|tak|hain|hi)\b/i.exec(
       text
     );
   if (postfix) return Number(postfix[1].replace(/,/g, ""));
 
+  return undefined;
+}
+
+const CONTEXTUAL_BUDGET_REF_RE =
+  /\b(?:same\s+budget|that\s+budget|same\s+price|same\s+limit|another\s+option|other\s+options?|more\s+options?|alternatives?|cheaper|us\s+hi\s+budget|usi\s+budget|utne\s+(?:hi\s+)?(?:me|mein))\b/i;
+
+/**
+ * Resolves an explicit temporary budget for the current turn without mutating
+ * the user's saved profile budget. Independent new requests do not inherit a
+ * prior temporary budget unless they clearly refer to the previous constraint.
+ */
+export function resolveTurnBudget(
+  userMsgs: string[],
+  savedBudget: number
+): number | undefined {
+  const lastMsg = userMsgs[userMsgs.length - 1]?.trim() ?? "";
+  if (!lastMsg) return undefined;
+
+  const explicitCurrent = parseBudgetFromText(lastMsg);
+  if (explicitCurrent !== undefined) {
+    return Math.min(savedBudget, explicitCurrent);
+  }
+
+  const isShortReply = lastMsg.split(/\s+/).length <= 2;
+  if (!CONTEXTUAL_BUDGET_REF_RE.test(lastMsg) && !isShortReply) {
+    return undefined;
+  }
+
+  for (let i = userMsgs.length - 2; i >= 0; i--) {
+    const b = parseBudgetFromText(userMsgs[i]);
+    if (b !== undefined) {
+      return Math.min(savedBudget, b);
+    }
+  }
   return undefined;
 }
 
@@ -601,32 +635,41 @@ export async function runAgentTurn(
     .filter((m) => m.role === "user")
     .map((m) => m.content);
   const effectiveUser = await resolveEffectiveUser(user, userMsgs);
-  let requestedBudget: number | undefined;
-  for (let i = userMsgs.length - 1; i >= 0; i--) {
-    const b = parseBudgetFromText(userMsgs[i]);
-    if (b !== undefined) {
-      requestedBudget = Math.min(effectiveUser.budget, b);
-      break;
-    }
-  }
-  const systemPrompt = buildSystemPrompt(effectiveUser, userMsgs);
+  const requestedBudget = resolveTurnBudget(userMsgs, effectiveUser.budget);
+  const detectedLang = detectConversationLanguage(userMsgs);
+  const turnUser =
+    requestedBudget !== undefined
+      ? { ...effectiveUser, budget: requestedBudget }
+      : effectiveUser;
+  const systemPrompt = buildSystemPrompt(turnUser, userMsgs);
   const turnToolCache = new Map<string, ToolExecutionResult>();
   const addedSummaries: string[] = [];
   const failedOps: string[] = [];
+  let emptyMenuCount = 0;
 
   const runCachedTool = async (
     name: string,
     args: Record<string, unknown>
   ): Promise<ToolExecutionResult> => {
+    const effectiveArgs = { ...args };
+    if (
+      requestedBudget !== undefined &&
+      (name === "search_restaurants" || name === "get_menu")
+    ) {
+      effectiveArgs.max_price =
+        typeof args.max_price === "number"
+          ? Math.min(args.max_price, requestedBudget)
+          : requestedBudget;
+    }
     if (READ_ONLY_TOOLS.has(name)) {
-      const key = `${name}:${JSON.stringify(args)}`;
+      const key = `${name}:${JSON.stringify(effectiveArgs)}`;
       const cached = turnToolCache.get(key);
       if (cached) return cached;
-      const res = await executeCoreTool(effectiveUser, name, args);
+      const res = await executeCoreTool(turnUser, name, effectiveArgs);
       turnToolCache.set(key, res);
       return res;
     }
-    return executeCoreTool(effectiveUser, name, args);
+    return executeCoreTool(turnUser, name, effectiveArgs);
   };
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -712,21 +755,14 @@ export async function runAgentTurn(
       });
 
       if (name === "search_restaurants" || name === "get_menu") {
-        const safeData = filterSafeCardData(result.data, effectiveUser);
+        const safeData = filterSafeCardData(result.data, turnUser);
         if (
           requestedBudget !== undefined &&
           Array.isArray(safeData.dishes)
         ) {
           safeData.dishes = (
             safeData.dishes as Array<Record<string, unknown> & { price: number }>
-          ).map((d) =>
-            d.price > requestedBudget
-              ? {
-                  ...d,
-                  over_budget_note: `Over Rs ${requestedBudget} budget (Rs ${d.price})`,
-                }
-              : d
-          );
+          ).filter((d) => d.price <= requestedBudget);
           safeData.applied_max_price = requestedBudget;
         }
         emit({
@@ -736,12 +772,31 @@ export async function runAgentTurn(
         });
       }
 
+      let toolResponseData = result.data;
+      if (
+        name === "get_menu" &&
+        Array.isArray(result.data.dishes) &&
+        result.data.dishes.length === 0
+      ) {
+        emptyMenuCount += 1;
+        toolResponseData = {
+          ...result.data,
+          budget_hint: `No dishes matched within Rs ${turnUser.budget} (${turnUser.diet} diet). Stop searching more menus and tell the user concisely in ${detectedLang}.`,
+        };
+      }
+
       responseParts.push({
         functionResponse: {
           name,
-          response: result.data,
+          response: toolResponseData,
         },
       });
+    }
+
+    if (emptyMenuCount >= 3 && addedSummaries.length === 0) {
+      return detectedLang === "hinglish"
+        ? `${turnUser.city} mein ₹${turnUser.budget} ke andar aapke ${turnUser.diet} profile ke hisaab se koi matching dish nahi mili. Kya aap budget badhana ya koi aur category dekhna chahenge?`
+        : `No matching ${turnUser.diet} dishes were found in ${turnUser.city} within ₹${turnUser.budget}. Would you like to increase your budget or try another category?`;
     }
 
     contents.push({ role: "user", parts: responseParts });
@@ -757,6 +812,12 @@ export async function runAgentTurn(
         ? ` Some items could not be added: ${failedOps.slice(0, 3).join("; ")}.`
         : "";
     return `Added ${totalQty} item(s) to your cart (${items.length} unique dish(es), subtotal ₹${subtotal}).${failNote} Say 'preview order' when ready to checkout.`;
+  }
+
+  if (emptyMenuCount > 0) {
+    return detectedLang === "hinglish"
+      ? `${turnUser.city} mein ₹${turnUser.budget} ke andar aapke ${turnUser.diet} profile ke hisaab se koi matching dish nahi mili. Kya aap budget badhana ya koi aur category dekhna chahenge?`
+      : `No matching ${turnUser.diet} dishes were found in ${turnUser.city} within ₹${turnUser.budget}. Would you like to increase your budget or try another category?`;
   }
 
   return "I hit the tool step limit for this turn. Please tell me what you would like to do next.";
