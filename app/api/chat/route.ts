@@ -4,6 +4,7 @@ import { z } from "zod";
 import { runAgentTurn, type AgentEvent } from "@/lib/agent";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { viewCart } from "@/lib/cart";
+import { checkChatRateLimit } from "@/lib/chat-rate-limit";
 import {
   appendChatMessage,
   type StoredChatTrace,
@@ -44,6 +45,20 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message ?? "Invalid chat request." },
       { status: 400 }
+    );
+  }
+
+  const rateCheck = await checkChatRateLimit(user.id);
+  if (!rateCheck.ok) {
+    return NextResponse.json(
+      { error: rateCheck.error },
+      {
+        status: rateCheck.status,
+        headers:
+          rateCheck.status === 429
+            ? { "Retry-After": String(rateCheck.retryAfterSeconds) }
+            : undefined,
+      }
     );
   }
 

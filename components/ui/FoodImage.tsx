@@ -10,6 +10,7 @@ interface FoodImageProps {
   alt: string;
   className?: string;
   sizes?: string;
+  priority?: boolean;
 }
 
 export function FoodImage({
@@ -18,6 +19,7 @@ export function FoodImage({
   alt,
   className = "",
   sizes = "(max-width: 768px) 160px, 320px",
+  priority = false,
 }: FoodImageProps) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -61,6 +63,8 @@ export function FoodImage({
         alt={alt}
         fill
         sizes={sizes}
+        priority={priority}
+        loading={priority ? "eager" : "lazy"}
         onLoad={() => setLoaded(true)}
         onError={() => setFailed(true)}
         className={`object-cover object-center transition-opacity duration-200 ${

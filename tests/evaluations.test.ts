@@ -9,8 +9,8 @@ describe("public evaluation dashboard data", () => {
   it("loads genuine saved evaluation results without fabricating 100% or live Gemini costs", () => {
     const summary = loadLatestEvalSummary();
     assert.equal(summary.total, 55);
-    assert.equal(summary.passed, 52);
-    assert.equal(summary.failed, 3);
+    assert.equal(summary.passed, 54);
+    assert.equal(summary.failed, 1);
     assert.ok(summary.successRate < 100);
     assert.equal(summary.rows.length, 55);
 

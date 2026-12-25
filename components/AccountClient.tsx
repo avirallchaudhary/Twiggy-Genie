@@ -92,6 +92,7 @@ export function AccountClient() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [demoEnabled, setDemoEnabled] = useState(true);
   const [tab, setTab] = useState<AccountTab>("overview");
 
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
@@ -125,7 +126,13 @@ export function AccountClient() {
       try {
         const res = await fetch("/api/session");
         if (res.ok) {
-          const json = (await res.json()) as { user?: UserProfile | null };
+          const json = (await res.json()) as {
+            user?: UserProfile | null;
+            demoEnabled?: boolean;
+          };
+          if (typeof json.demoEnabled === "boolean") {
+            setDemoEnabled(json.demoEnabled);
+          }
           if (json.user) {
             applyUser(json.user);
             const oRes = await fetch("/api/orders");
@@ -223,7 +230,10 @@ export function AccountClient() {
       const res = await fetch("/api/auth/demo", { method: "POST" });
       const json = (await res.json()) as { user?: UserProfile; error?: string };
       if (!res.ok || !json.user) {
-        setError(json.error ?? "Demo login is unavailable.");
+        if (res.status === 403) {
+          setDemoEnabled(false);
+        }
+        setError(json.error ?? "Judge demo access is unavailable.");
         return;
       }
       applyUser(json.user);
@@ -386,14 +396,25 @@ export function AccountClient() {
               <ResendVerificationForm defaultEmail={email} />
             )}
             <div className="mt-4 border-t border-stone-200 pt-4">
-              <button
-                type="button"
-                onClick={() => void handleDemoLogin()}
-                disabled={saving}
-                className="min-h-[44px] w-full rounded-xl border border-stone-300 bg-[#FAF7F2] text-sm font-semibold text-[#202020] hover:border-[#F26B21] disabled:opacity-50"
-              >
-                {saving ? "Please wait..." : "Continue as Demo User"}
-              </button>
+              {demoEnabled ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleDemoLogin()}
+                    disabled={saving}
+                    className="min-h-[44px] w-full rounded-xl border border-stone-300 bg-[#FAF7F2] text-sm font-semibold text-[#202020] hover:border-[#F26B21] disabled:opacity-50"
+                  >
+                    {saving ? "Please wait..." : "Try Judge Demo"}
+                  </button>
+                  <p className="mt-2 text-center text-[11px] text-[#747474]">
+                    Starts an isolated judge session with its own cart and orders.
+                  </p>
+                </>
+              ) : (
+                <p className="rounded-xl bg-[#FAF7F2] px-3 py-2.5 text-center text-xs text-[#6B5E57]">
+                  Judge demo access is currently turned off in this environment. Sign in or create an account to continue.
+                </p>
+              )}
             </div>
           </div>
         ) : (
@@ -455,7 +476,12 @@ export function AccountClient() {
                         {user.email} · Profile {completionPct}% complete
                       </p>
                     </div>
-                    <Badge tone="orange">{user.diet} diet</Badge>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {user.email.endsWith("@demo.local") && (
+                        <Badge tone="neutral">Judge Demo</Badge>
+                      )}
+                      <Badge tone="orange">{user.diet} diet</Badge>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

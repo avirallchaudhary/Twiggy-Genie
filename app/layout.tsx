@@ -17,14 +17,6 @@ export const metadata: Metadata = {
   title: "Twiggy Genie — Order Food by Talking",
   description:
     "Discover restaurants, check diet and allergen guardrails, and order food in English or Hinglish with Genie.",
-  icons: {
-    icon: [
-      { url: "/branding/twiggy-genie-logo.gif", type: "image/gif" },
-      { url: "/icon.svg", type: "image/svg+xml" },
-    ],
-    shortcut: "/branding/twiggy-genie-logo.gif",
-    apple: "/branding/twiggy-genie-logo.gif",
-  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -4,9 +4,10 @@
 
 *Discover food. Talk naturally. Order intelligently.*
 
-- **Live Demo:** Pending Vercel staging deployment (`staging` branch)
+- **Live Production URL:** [https://twiggy-genie-pink-three.vercel.app/](https://twiggy-genie-pink-three.vercel.app/) (`main` branch)
 - **Public Evaluation Dashboard:** `/evaluations`
 - **External AI / MCP Setup Guide:** `/connect-ai`
+- **Judge Walkthrough:** [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md)
 
 ---
 
@@ -311,10 +312,9 @@ See [.env.example](.env.example) for the full template. Never commit `.env.local
 ## Roadmap & Current Limitations
 
 - **Supported Cities:** `Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Pune`, `Chennai`. Unsupported cities are rejected by both the UI and APIs.
-- **Demo Login:** Click **Continue as Demo User** on `/genie` or `/account` to start an isolated `@demo.local` session (disabled by default in `NODE_ENV=production`; enable on staging with `ENABLE_DEMO_AUTH=true`).
-- **Known Dataset Limitations:** The official dataset (`120` restaurants, `3,000` dishes) has `0` `pizza` or `coffee` items, `0` `Biryani`/`Healthy`/`Seafood` dishes in `Bengaluru` and `Pune` (`Biryani`, `Healthy`, and `Seafood` dishes are in Mumbai, Chennai, Hyderabad, and with Healthy/Seafood in Delhi), and `0` veg dishes at or below `Rs 150` in `Hyderabad` (causing eval `#34` to find no match within budget). Redundant same-price `(Regular)` duplicates are collapsed cleanly in menu/search views while keeping distinct size/price variants.
-- **Current status:** Local codebase and QA suites are verified and ready for staging review.
-- **Pending deployment:** Vercel deployment, hosted environment verification, and live Resend email delivery verification are pending.
+- **Judge Demo Login:** Click **Try Judge Demo** on `/genie` or `/account` when `ENABLE_DEMO_AUTH=true` to start an isolated `@demo.local` session (disabled by default in `NODE_ENV=production`).
+- **Known Dataset Limitations:** The official dataset (`120` restaurants, `3,000` dishes) has `0` `pizza` or `coffee` items, `0` `Biryani`/`Healthy`/`Seafood` dishes in `Bengaluru` and `Pune` (`Biryani`, `Healthy`, and `Seafood` dishes are in Mumbai, Chennai, Hyderabad, and with Healthy/Seafood in Delhi), and `0` veg dishes at or below `Rs 150` in `Hyderabad`. Redundant same-price `(Regular)` duplicates are collapsed cleanly in menu/search views while keeping distinct size/price variants.
+- **Production & Docs:** Deployed on Vercel Production (`main` branch) with Supabase PostgreSQL. See [docs/EVALUATION.md](docs/EVALUATION.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md), and [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md).
 - **Commercial readiness:** Operating as a commercial service would require live restaurant onboarding, payment/refund gateway integration, real-time delivery partner dispatch, and production observability.
 
 ---

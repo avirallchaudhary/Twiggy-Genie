@@ -36,6 +36,8 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  error?: string;
+  retryPrompt?: string;
   traces?: ToolTraceItem[];
   restaurants?: RestaurantCardItem[];
   dishes?: DishCardItem[];
@@ -169,6 +171,7 @@ export function GenieWorkspace() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [city, setCity] = useState("Bengaluru");
   const [loadingAuth, setLoadingAuth] = useState(true);
+  const [demoEnabled, setDemoEnabled] = useState(true);
   const [demoLoading, setDemoLoading] = useState(false);
   const [demoError, setDemoError] = useState<string | null>(null);
   const [demoMode, setDemoMode] = useState(false);
@@ -181,6 +184,7 @@ export function GenieWorkspace() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
+  const chatAbortRef = useRef<AbortController | null>(null);
 
   const [cart, setCart] = useState<Cart | null>(null);
   const [cartWarning, setCartWarning] = useState<string | null>(null);
@@ -277,7 +281,10 @@ export function GenieWorkspace() {
       const res = await fetch("/api/auth/demo", { method: "POST" });
       const json = (await res.json()) as { user?: UserProfile; error?: string };
       if (!res.ok || !json.user) {
-        setDemoError(json.error ?? "Demo login is not available right now.");
+        if (res.status === 403) {
+          setDemoEnabled(false);
+        }
+        setDemoError(json.error ?? "Judge demo access is not available right now.");
         return;
       }
       setCity(json.user.city);
@@ -307,7 +314,11 @@ export function GenieWorkspace() {
           const json = (await sRes.json()) as {
             user?: UserProfile | null;
             cart?: Cart | null;
+            demoEnabled?: boolean;
           };
+          if (typeof json.demoEnabled === "boolean") {
+            setDemoEnabled(json.demoEnabled);
+          }
           if (json.user) {
             setUser(json.user);
             setCity(json.user.city);
@@ -359,10 +370,14 @@ export function GenieWorkspace() {
     );
   };
 
-  const sendMessage = async (text: string, bypassDietGuard = false) => {
+  const sendMessage = async (
+    text: string,
+    bypassDietGuard = false,
+    retryAssistantId?: string
+  ) => {
     const trimmed = text.trim();
     if (!trimmed || sendingRef.current || !user) return;
-    if (!bypassDietGuard) {
+    if (!bypassDietGuard && !retryAssistantId) {
       const dietReq = detectDietSwitchRequest(trimmed, user.diet);
       if (dietReq) {
         setPendingDietSwitch({
@@ -384,26 +399,6 @@ export function GenieWorkspace() {
       }
     }
 
-    msgCounterRef.current += 1;
-    const seq = msgCounterRef.current;
-    const userMsg: ChatMessage = {
-      id: `u_${seq}`,
-      role: "user",
-      content: trimmed,
-    };
-    const assistantId = `a_${seq}`;
-    const assistantMsg: ChatMessage = {
-      id: assistantId,
-      role: "assistant",
-      content: "",
-      traces: [],
-    };
-
-    const history = [...messages, userMsg].map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
-
     const convId =
       activeThreadId === "t_1" ? `conv_${crypto.randomUUID()}` : activeThreadId;
     if (convId !== activeThreadId) {
@@ -413,15 +408,86 @@ export function GenieWorkspace() {
       setActiveThreadId(convId);
     }
 
-    updateActiveMessages((prev) => [...prev, userMsg, assistantMsg], convId);
-    setInput("");
+    let assistantId = retryAssistantId ?? "";
+    let history: Array<{ role: "user" | "assistant"; content: string }>;
+
+    if (retryAssistantId) {
+      const retryIdx = messages.findIndex((m) => m.id === retryAssistantId);
+      history = (retryIdx >= 0 ? messages.slice(0, retryIdx) : messages).map(
+        (m) => ({
+          role: m.role,
+          content: m.content,
+        })
+      );
+      updateActiveMessages(
+        (prev) =>
+          prev.map((m) =>
+            m.id === retryAssistantId
+              ? {
+                  ...m,
+                  content: "",
+                  error: undefined,
+                  retryPrompt: undefined,
+                  traces: [],
+                  restaurants: undefined,
+                  dishes: undefined,
+                }
+              : m
+          ),
+        convId
+      );
+    } else {
+      msgCounterRef.current += 1;
+      const seq = msgCounterRef.current;
+      const userMsg: ChatMessage = {
+        id: `u_${seq}`,
+        role: "user",
+        content: trimmed,
+      };
+      assistantId = `a_${seq}`;
+      const assistantMsg: ChatMessage = {
+        id: assistantId,
+        role: "assistant",
+        content: "",
+        traces: [],
+      };
+      history = [...messages, userMsg].map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
+      updateActiveMessages((prev) => [...prev, userMsg, assistantMsg], convId);
+      setInput("");
+    }
+
     setSending(true);
+
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 30000);
+
+    const markAssistantError = (errText: string) => {
+      updateActiveMessages(
+        (prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? { ...m, error: errText, retryPrompt: trimmed }
+              : m
+          ),
+        convId
+      );
+      showToast(errText, true);
+    };
 
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(30000),
+        signal: controller.signal,
         body: JSON.stringify({
           messages: history,
           conversationId: convId,
@@ -429,7 +495,14 @@ export function GenieWorkspace() {
       });
 
       if (!res.ok || !res.body) {
-        showToast("Could not reach Genie. Please try again.", true);
+        let errText = "Could not reach Genie. Please try again.";
+        try {
+          const errJson = (await res.json()) as { error?: string };
+          if (errJson.error) errText = errJson.error;
+        } catch {
+          // Keep generic error message when body is non-JSON.
+        }
+        markAssistantError(errText);
         return;
       }
 
@@ -563,12 +636,26 @@ export function GenieWorkspace() {
         block: "start",
       });
     } catch {
-      showToast("Genie timed out or could not respond. Please try again.", true);
+      markAssistantError(
+        timedOut
+          ? "Genie timed out after 30 seconds. Please retry."
+          : "Genie could not respond. Please retry."
+      );
     } finally {
+      clearTimeout(timeoutId);
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+      }
       sendingRef.current = false;
       setSending(false);
     }
   };
+
+  useEffect(() => {
+    return () => {
+      chatAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     sendMessageRef.current = sendMessage;
@@ -872,6 +959,11 @@ export function GenieWorkspace() {
                     <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-0.5 font-bold text-[#7C3AED]">
                       Genie AI
                     </span>
+                    {user.email.endsWith("@demo.local") && (
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-semibold text-amber-800">
+                        Judge Demo
+                      </span>
+                    )}
                     <span className="rounded-full bg-[#ECFCCB] px-2.5 py-0.5 font-semibold text-[#3F6212]">
                       Diet: {user.diet}
                     </span>
@@ -930,14 +1022,16 @@ export function GenieWorkspace() {
                     </p>
                   )}
                   <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
-                    <button
-                      type="button"
-                      onClick={() => void handleDemoLogin()}
-                      disabled={demoLoading}
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#F26B21] px-5 text-sm font-bold text-white hover:bg-[#dc5b16] disabled:opacity-50"
-                    >
-                      {demoLoading ? "Starting demo..." : "Continue as Demo User"}
-                    </button>
+                    {demoEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDemoLogin()}
+                        disabled={demoLoading}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#F26B21] px-5 text-sm font-bold text-white hover:bg-[#dc5b16] disabled:opacity-50"
+                      >
+                        {demoLoading ? "Starting demo..." : "Try Judge Demo"}
+                      </button>
+                    )}
                     <Link
                       href="/account?next=/genie"
                       className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-stone-300 bg-white px-5 text-sm font-semibold text-[#202020] hover:border-[#F26B21]"
@@ -945,6 +1039,11 @@ export function GenieWorkspace() {
                       Sign in or Create Account
                     </Link>
                   </div>
+                  <p className="mt-2.5 text-[11px] text-[#747474]">
+                    {demoEnabled
+                      ? "Judge Demo creates an isolated session with its own cart and orders."
+                      : "Judge demo access is currently turned off in this environment. Sign in or create an account to chat with Genie."}
+                  </p>
                 </div>
               ) : messages.length === 0 ? (
                 <div className="mx-auto max-w-2xl py-4">
@@ -1011,6 +1110,28 @@ export function GenieWorkspace() {
                         ) : (
                           msg.content
                         )
+                      ) : msg.error ? (
+                        <div className="space-y-2">
+                          <p className="text-xs font-medium text-[#D64545]">
+                            {msg.error}
+                          </p>
+                          {msg.retryPrompt && (
+                            <button
+                              type="button"
+                              disabled={sending}
+                              onClick={() =>
+                                void sendMessage(
+                                  msg.retryPrompt ?? "",
+                                  true,
+                                  msg.id
+                                )
+                              }
+                              className="min-h-[34px] rounded-lg bg-[#D64545] px-3 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                            >
+                              Retry
+                            </button>
+                          )}
+                        </div>
                       ) : isLastThinking ? (
                         <TypingDots />
                       ) : (

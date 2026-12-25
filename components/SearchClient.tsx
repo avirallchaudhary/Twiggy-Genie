@@ -81,6 +81,7 @@ export function SearchClient() {
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -102,18 +103,36 @@ export function SearchClient() {
   const requestKey = requestParams.toString();
   const loading = loadedKey !== requestKey && errorKey !== requestKey;
 
-  const updateFilters = (patch: Record<string, string | undefined>) => {
-    const next = new URLSearchParams(searchParams.toString());
-    if (!next.get("city")) next.set("city", urlCity);
-    for (const [k, v] of Object.entries(patch)) {
-      if (!v) {
-        next.delete(k);
-      } else {
-        next.set(k, v);
+  const updateFilters = useCallback(
+    (patch: Record<string, string | undefined>, replace = false) => {
+      const next = new URLSearchParams(searchParams.toString());
+      if (!next.get("city")) next.set("city", urlCity);
+      for (const [k, v] of Object.entries(patch)) {
+        if (!v) {
+          next.delete(k);
+        } else {
+          next.set(k, v);
+        }
       }
-    }
-    router.push(`/search?${next.toString()}`);
-  };
+      const target = `/search?${next.toString()}`;
+      if (replace) {
+        router.replace(target);
+      } else {
+        router.push(target);
+      }
+    },
+    [router, searchParams, urlCity]
+  );
+
+  useEffect(() => {
+    const trimmedDraft = draftQuery.trim();
+    const trimmedUrl = urlQuery.trim();
+    if (trimmedDraft === trimmedUrl) return;
+    const timer = setTimeout(() => {
+      updateFilters({ q: trimmedDraft || undefined }, true);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [draftQuery, urlQuery, updateFilters]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -158,6 +177,11 @@ export function SearchClient() {
 
   useEffect(() => {
     const controller = new AbortController();
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 10000);
 
     fetch(`/api/search?${requestKey}`, { signal: controller.signal })
       .then((res) => {
@@ -181,16 +205,25 @@ export function SearchClient() {
         setLoadedKey(requestKey);
       })
       .catch((err) => {
+        if (timedOut) {
+          setError("Search timed out after 10 seconds. Please try again.");
+          setErrorKey(requestKey);
+          return;
+        }
         if (controller.signal.aborted) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
         setError("Could not load search results.");
         setErrorKey(requestKey);
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
       });
 
     return () => {
+      clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [requestKey]);
+  }, [requestKey, retryNonce]);
 
   const handleAddDish = async (dish: DishCardData) => {
     await addDishWithAuth({
@@ -538,15 +571,26 @@ export function SearchClient() {
             </p>
           </div>
         ) : error ? (
-          <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-[#D64545]">
-            {error}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-[#D64545]">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setErrorKey(null);
+                setRetryNonce((n) => n + 1);
+              }}
+              className="min-h-[38px] rounded-xl bg-[#D64545] px-4 text-xs font-bold text-white hover:bg-red-700"
+            >
+              Retry
+            </button>
           </div>
         ) : loading ? (
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[0, 1, 2, 3, 4, 5].map((i) => (
               <div
                 key={i}
-                className="h-44 animate-pulse rounded-xl border border-stone-200 bg-white"
+                className="h-[156px] animate-pulse rounded-2xl border border-[#E7DFD4] bg-white"
               />
             ))}
           </div>
@@ -564,6 +608,16 @@ export function SearchClient() {
                 ? `The current ${urlCity} dataset does not include ${urlCuisine} listings. Try switching cities or clearing the cuisine filter.`
                 : `Adjust your filters or clear search to explore all dishes in ${urlCity}.`}
             </p>
+            <button
+              type="button"
+              onClick={() => {
+                setQueryDraft({ base: "", value: "" });
+                router.push(`/search?city=${encodeURIComponent(urlCity)}`);
+              }}
+              className="mt-4 inline-flex min-h-[40px] items-center rounded-xl bg-[#202020] px-5 text-xs font-bold text-white hover:bg-stone-800"
+            >
+              Reset filters
+            </button>
           </div>
         ) : (
           <div className="mt-6 space-y-8">

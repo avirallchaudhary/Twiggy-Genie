@@ -236,6 +236,7 @@ export function HomeClient() {
                   label="biryani"
                   alt="Hyderabadi dum biryani"
                   sizes="260px"
+                  priority
                 />
               </div>
               <div className="relative mt-5 h-44 overflow-hidden rounded-2xl shadow-sm">
@@ -243,6 +244,7 @@ export function HomeClient() {
                   label="south indian"
                   alt="Masala dosa with chutney and sambar"
                   sizes="260px"
+                  priority
                 />
               </div>
             </div>
