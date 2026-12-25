@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
@@ -41,6 +41,7 @@ interface HomeHeroProps {
   onOpenBudget: () => void;
   mobileFolded: boolean;
   reducedMotion: boolean;
+  mobileAskGenieRef?: RefObject<HTMLDivElement | null>;
 }
 
 export function HomeHero({
@@ -55,6 +56,7 @@ export function HomeHero({
   onOpenBudget,
   mobileFolded,
   reducedMotion,
+  mobileAskGenieRef,
 }: HomeHeroProps) {
   const router = useRouter();
   const [activeIdx, setActiveIdx] = useState(0);
@@ -311,6 +313,8 @@ export function HomeHero({
 
   const renderGenieCard = (mobile: boolean) => (
     <div
+      ref={mobile ? mobileAskGenieRef : undefined}
+      data-mobile-ask-genie={mobile ? "true" : undefined}
       className={`rounded-3xl border-t-4 border-[#F36B24] bg-[#FFF7EA] text-[#32170F] shadow-[0_20px_42px_-14px_rgba(0,0,0,0.4)] ${
         mobile ? "mt-3.5 p-4" : "p-5"
       }`}

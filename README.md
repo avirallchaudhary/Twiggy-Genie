@@ -91,7 +91,7 @@ The remote MCP server runs over stateless Streamable HTTP and requires `Authoriz
 Request a scoped evaluation bearer token by posting a profile JSON body (no auth header required):
 
 ```bash
-curl -X POST http://localhost:3000/api/eval/token \
+curl -X POST https://twiggy-genie-pink-three.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{
     "diet": "veg",
@@ -117,13 +117,13 @@ Authorization: Bearer <valid MCP bearer token>
 
 #### Claude Desktop / Cursor MCP Configuration Example
 
-For MCP clients that bridge Streamable HTTP via `mcp-remote` (or native HTTP transport in Cursor):
+For MCP clients with native Streamable HTTP support (e.g., Cursor):
 
 ```json
 {
   "mcpServers": {
     "twiggy-genie": {
-      "url": "https://<your-domain>/mcp",
+      "url": "https://twiggy-genie-pink-three.vercel.app/mcp",
       "headers": {
         "Authorization": "Bearer <valid MCP bearer token>"
       }
@@ -142,7 +142,7 @@ For Claude Desktop (`claude_desktop_config.json`) using `mcp-remote`:
       "args": [
         "-y",
         "mcp-remote",
-        "https://<your-domain>/mcp",
+        "https://twiggy-genie-pink-three.vercel.app/mcp",
         "--header",
         "Authorization: Bearer <valid MCP bearer token>"
       ]
@@ -196,10 +196,10 @@ See `/connect-ai` in the app for an interactive setup guide.
 > Note: Metrics below come from separately executed test and evaluation runs against the target dataset scope (`120` restaurants, `3,000` dishes) and do not represent live production traffic.
 
 - **AI Evaluation Runs (`node scripts/evals.ts`, saved in `evals/results.md`):**
-  - 55-intent end-to-end suite (`40` dataset intents + `15` edge cases): **52/55 passed (94.5%)**, **5.7** average tool calls, **6,679 ms** average latency, **Rs 0** cost (Gemini free tier)
-  - Separate live Gemini-only vs. demo fallback benchmarks: live Gemini (`n=7` paced): median **280 ms** API start, **2,161 ms** first token, **3,227 ms** total; demo fallback (`n=10`): median **264 ms** API start, **665 ms** first token, **1,609 ms** total
+  - Latest 55-intent end-to-end suite (`40` dataset intents + `15` edge cases, `2026-12-25`): **54/55 passed (98.2%)**, **5.7** average tool calls, **8,230 ms** average latency, **Rs 0** cost (Gemini free tier); all peanut-allergy checks passed, and the single failure is Intent `#34` (`0` vegetarian tree-nut-free dishes `<= ₹150` in open Hyderabad restaurants).
+  - Historical live Gemini-only vs. demo fallback benchmarks: live Gemini (`n=7` paced): median **280 ms** API start, **2,161 ms** first token, **3,227 ms** total; demo fallback (`n=10`): median **264 ms** API start, **665 ms** first token, **1,609 ms** total.
 - **Latest Verification Suite:**
-  - Unit tests (`npm test`): **80/80 passed** across **31** suites
+  - Unit tests (`npm test`): **113/113 passed** across **35** suites
   - MCP regression (`node scripts/test-mcp.ts`): **14/14 passed**
   - Static checks: `npm run lint` passed, `npx tsc --noEmit` passed, `npm run build` passed
 
@@ -326,9 +326,12 @@ See [.env.example](.env.example) for the full template. Never commit `.env.local
 
 ---
 
-## Screenshots
+## Screenshots & Live Demo
 
-Local food category photography assets are stored under `public/images/food/`. Live application screenshots will be added after hosted deployment.
+- **Live Production App:** [https://twiggy-genie-pink-three.vercel.app/](https://twiggy-genie-pink-three.vercel.app/)
+- **Connect AI / MCP Setup:** [https://twiggy-genie-pink-three.vercel.app/connect-ai](https://twiggy-genie-pink-three.vercel.app/connect-ai)
+- **Evaluation Dashboard:** [https://twiggy-genie-pink-three.vercel.app/evaluations](https://twiggy-genie-pink-three.vercel.app/evaluations)
+- **Assets:** Local food category photography is stored under `public/images/food/` and official brand artwork under `public/branding/`.
 
 ---
 

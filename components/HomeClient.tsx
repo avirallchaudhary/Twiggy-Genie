@@ -49,47 +49,72 @@ export function HomeClient() {
     () => false
   );
   const nextSectionRef = useRef<HTMLDivElement | null>(null);
-  const hasFoldedRef = useRef(false);
+  const mobileAskGenieRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined" || hasFoldedRef.current) return;
-    if (window.innerWidth >= 1024) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const target = nextSectionRef.current;
-    if (!target) return;
+    if (typeof window === "undefined" || reducedMotion) return;
 
-    const triggerFold = () => {
-      if (hasFoldedRef.current) return;
-      if (window.scrollY > 12) {
-        hasFoldedRef.current = true;
-        setMobileFolded(true);
-        observer.disconnect();
-        window.removeEventListener("scroll", onScroll);
+    let rafId: number | null = null;
+    const evaluateFold = () => {
+      rafId = null;
+      if (window.innerWidth >= 1024) {
+        setMobileFolded(false);
+        return;
+      }
+      if (window.scrollY <= 24) {
+        setMobileFolded(false);
+        return;
+      }
+      const card = mobileAskGenieRef.current;
+      if (card) {
+        const rect = card.getBoundingClientRect();
+        // Hysteresis prevents flicker from the -14px fold transform:
+        // fold once the ASK GENIE card scrolls above the header threshold,
+        // restore when it returns well below the threshold.
+        setMobileFolded((prev) => {
+          if (!prev) {
+            return rect.top < 72 || rect.bottom < window.innerHeight * 0.38;
+          }
+          return !(rect.top > 130 && rect.bottom > window.innerHeight * 0.46);
+        });
+        return;
+      }
+      const target = nextSectionRef.current;
+      if (target) {
+        const rect = target.getBoundingClientRect();
+        setMobileFolded((prev) =>
+          !prev
+            ? rect.top < window.innerHeight * 0.85
+            : rect.top > window.innerHeight * 0.94
+        );
       }
     };
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry?.isIntersecting) {
-          triggerFold();
-        }
-      },
-      { threshold: 0.08 }
-    );
-    const onScroll = () => {
-      const rect = target.getBoundingClientRect();
-      if (rect.top < window.innerHeight * 0.92) {
-        triggerFold();
-      }
+    const scheduleEvaluate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(evaluateFold);
     };
-    observer.observe(target);
-    window.addEventListener("scroll", onScroll, { passive: true });
+
+    const observer = new IntersectionObserver(scheduleEvaluate, {
+      threshold: [0, 0.25, 0.5, 0.75, 1],
+    });
+    if (mobileAskGenieRef.current) {
+      observer.observe(mobileAskGenieRef.current);
+    } else if (nextSectionRef.current) {
+      observer.observe(nextSectionRef.current);
+    }
+
+    window.addEventListener("scroll", scheduleEvaluate, { passive: true });
+    window.addEventListener("resize", scheduleEvaluate, { passive: true });
+    scheduleEvaluate();
+
     return () => {
       observer.disconnect();
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", scheduleEvaluate);
+      window.removeEventListener("resize", scheduleEvaluate);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [reducedMotion]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -250,8 +275,9 @@ export function HomeClient() {
           onSearchInputChange={setSearchInput}
           selectedBudget={selectedBudget}
           onOpenBudget={() => setBudgetOpen(true)}
-          mobileFolded={mobileFolded}
+          mobileFolded={mobileFolded && !reducedMotion}
           reducedMotion={reducedMotion}
+          mobileAskGenieRef={mobileAskGenieRef}
         />
 
         <div

@@ -41,7 +41,7 @@ const MCP_TOOLS = [
   },
 ];
 
-const TOKEN_SNIPPET = `curl -X POST https://<your-domain>/api/eval/token \\
+const TOKEN_SNIPPET = `curl -X POST https://twiggy-genie-pink-three.vercel.app/api/eval/token \\
   -H "Content-Type: application/json" \\
   -d '{
     "diet": "veg",
@@ -57,7 +57,7 @@ const CLAUDE_SNIPPET = `{
       "args": [
         "-y",
         "mcp-remote",
-        "https://<your-domain>/mcp",
+        "https://twiggy-genie-pink-three.vercel.app/mcp",
         "--header",
         "Authorization: Bearer <YOUR_MCP_TOKEN>"
       ]
@@ -68,7 +68,7 @@ const CLAUDE_SNIPPET = `{
 const CURSOR_SNIPPET = `{
   "mcpServers": {
     "twiggy-genie": {
-      "url": "https://<your-domain>/mcp",
+      "url": "https://twiggy-genie-pink-three.vercel.app/mcp",
       "headers": {
         "Authorization": "Bearer <YOUR_MCP_TOKEN>"
       }

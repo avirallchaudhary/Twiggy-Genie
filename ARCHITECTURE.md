@@ -48,6 +48,11 @@ flowchart LR
 5. **Place order**: `placeOrder` verifies `confirmationId` exists for `user.id`, is unexpired, matches `hashCart(cart)`, and satisfies `reconfirmOverLimit = true` above Rs 2,000, then atomically consumes the confirmation, writes `orders`/`order_items`, and clears the cart in one transaction.
 6. **Track / Cancel**: `trackOrder` computes simulated status from elapsed minutes (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`). `cancelOrder` succeeds only in `PLACED` or `ACCEPTED`.
 
+## Frontend & Responsive Architecture
+
+- **Desktop (`>= 1024px` / `xl`):** Editorial dark-espresso hero with interactive plate carousel (`components/HomeHero.tsx`), 3-column Genie workspace (`Conversations` sidebar, streaming chat, and `Your Cart` drawer in `components/GenieWorkspace.tsx`), and full commerce routes (`/search`, `/restaurants/[id]`, `/cart`, `/checkout`, `/orders`, `/account`, `/connect-ai`, `/evaluations`).
+- **Mobile (`< 1024px`):** Reversible scroll-driven folded hero transition on `/` (`HomeClient.tsx` + `HomeHero.tsx` using `requestAnimationFrame`-throttled `IntersectionObserver` + scroll position with hysteresis and `prefers-reduced-motion` support), bottom navigation (`MobileBottomNav.tsx`), and mobile-only `+ New chat` and `Chats (N)` thread-switcher controls in `GenieWorkspace.tsx`.
+
 ## Key Trade-offs
 
 - **Stateless `/mcp` for serverless**: `app/mcp/route.ts` creates a fresh `McpServer` and `WebStandardStreamableHTTPServerTransport` per request so Vercel serverless invocations do not depend on in-memory session affinity.

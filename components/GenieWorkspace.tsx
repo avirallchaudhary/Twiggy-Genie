@@ -191,6 +191,7 @@ export function GenieWorkspace() {
   const [cartWarning, setCartWarning] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [expandedCardMsgs, setExpandedCardMsgs] = useState<
     Record<string, boolean>
   >({});
@@ -853,6 +854,22 @@ export function GenieWorkspace() {
   };
 
   const startNewThread = () => {
+    if (chatAbortRef.current) {
+      chatAbortRef.current.abort();
+      chatAbortRef.current = null;
+    }
+    sendingRef.current = false;
+    setSending(false);
+    setInput("");
+    setPendingDietSwitch(null);
+    setCartWarning(null);
+    setMobileHistoryOpen(false);
+
+    const current = threads.find((t) => t.id === activeThreadId) ?? threads[0];
+    if (current && current.messages.length === 0) {
+      return;
+    }
+
     const id = `conv_${crypto.randomUUID()}`;
     setThreads((prev) => [
       { id, title: "New conversation", messages: [] },
@@ -978,10 +995,57 @@ export function GenieWorkspace() {
                 <span aria-hidden="true">‹</span>
                 <span>Back to Home</span>
               </Link>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C3AED]">
-                Genie Workspace
-              </span>
+              <div className="flex items-center gap-1.5">
+                {threads.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileHistoryOpen((open) => !open)}
+                    aria-expanded={mobileHistoryOpen}
+                    aria-label="Conversation history"
+                    className="inline-flex min-h-[36px] items-center rounded-full border border-[#E7DFD4] bg-[#FBF8F3] px-2.5 text-[11px] font-semibold text-[#2C1810] transition-colors hover:border-violet-300 hover:bg-violet-50/70 xl:hidden"
+                  >
+                    Chats ({threads.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={startNewThread}
+                  aria-label="New conversation"
+                  className="inline-flex min-h-[36px] items-center rounded-full bg-[#7C3AED] px-3 text-[11px] font-bold text-white shadow-xs transition-colors hover:bg-[#6D28D9] xl:hidden"
+                >
+                  + New chat
+                </button>
+                <span className="hidden text-[11px] font-bold uppercase tracking-wider text-[#7C3AED] sm:inline">
+                  Genie Workspace
+                </span>
+              </div>
             </div>
+            {mobileHistoryOpen && threads.length > 1 && (
+              <div className="shrink-0 border-b border-[#E7DFD4] bg-[#FBF8F3] px-3.5 py-2 xl:hidden">
+                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#6B5E57]">
+                  Conversations
+                </p>
+                <div className="flex max-h-36 flex-col gap-1 overflow-y-auto">
+                  {threads.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveThreadId(t.id);
+                        setMobileHistoryOpen(false);
+                      }}
+                      className={`w-full truncate rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors ${
+                        t.id === activeThreadId
+                          ? "bg-violet-100 font-semibold text-[#7C3AED]"
+                          : "bg-[#FFFDF9] text-[#2C1810] hover:bg-[#F4EFE6]"
+                      }`}
+                    >
+                      {t.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {user && (
               <div className="shrink-0 border-b border-[#E7DFD4] bg-[#FBF8F3]/90 px-3.5 py-2.5 sm:px-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">

@@ -11,6 +11,8 @@ import { getFoodImageSrc } from "../lib/food-images.ts";
 import { selectCityHeroDishes } from "../lib/hero-dishes.ts";
 import { detectConversationLanguage } from "../lib/language.ts";
 import { buildSystemPrompt } from "../lib/prompt.ts";
+import { executeCoreTool } from "../lib/tools.ts";
+import { createUser, findUserById } from "../lib/store.ts";
 import type { UserProfile } from "../lib/types.ts";
 
 test("Issue 1: AppHeader and HomeHero guard city display behind loadingAuth skeleton", () => {
@@ -114,4 +116,52 @@ test("Regression: resolveTurnBudget isolates independent requests and preserves 
     ),
     200
   );
+});
+
+test("Task 1 & Task 2: Peanut rejection preserves existing cart/profile and ConnectAiClient has no <your-domain>", async () => {
+  const connectSrc = fs.readFileSync(
+    path.join(process.cwd(), "components", "ConnectAiClient.tsx"),
+    "utf8"
+  );
+  assert.doesNotMatch(connectSrc, /<your-domain>/);
+  assert.match(connectSrc, /https:\/\/twiggy-genie-pink-three\.vercel\.app\/mcp/);
+  assert.match(connectSrc, /https:\/\/twiggy-genie-pink-three\.vercel\.app\/api\/eval\/token/);
+
+  const user = await createUser({
+    id: `u_peanut_preserve_${Date.now()}`,
+    email: `peanut_preserve_${Date.now()}@example.invalid`,
+    passwordHash: "hash",
+    name: "Peanut Test",
+    address: "MG Road, Bengaluru",
+    city: "Bengaluru",
+    diet: "veg",
+    allergens: ["peanut"],
+    budget: 500,
+    emailVerified: true,
+    createdAt: new Date().toISOString(),
+  });
+
+  // Add safe dish D1151 (Masala Dosa or safe dish from R047)
+  const safeAdd = await executeCoreTool(user, "add_to_cart", {
+    dish_id: "D1151",
+    quantity: 1,
+  });
+  assert.equal(safeAdd.ok, true);
+
+  // Attempt to add peanut dish D1154 (Peanut Chikki)
+  const unsafeAdd = await executeCoreTool(user, "add_to_cart", {
+    dish_id: "D1154",
+    quantity: 1,
+  });
+  assert.equal(unsafeAdd.ok, false);
+  assert.match(String(unsafeAdd.data.error ?? ""), /peanut/i);
+
+  // Existing cart remains intact and profile unchanged
+  const cartView = await executeCoreTool(user, "view_cart", {});
+  const items = (cartView.data.cart as { items: Array<{ dishId: string }> }).items;
+  assert.equal(items.length, 1);
+  assert.equal(items[0].dishId, "D1151");
+
+  const stored = await findUserById(user.id);
+  assert.deepEqual(stored?.allergens, ["peanut"]);
 });

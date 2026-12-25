@@ -31,6 +31,11 @@ PostgreSQL-backed atomic rate limiting via `rate_limits`:
 - **Open Redirect Protection (`lib/url.ts`):** Validates `next` login redirect targets to allow only relative single-slash internal paths.
 - **XSS & Prompt Injection:** Assistant chat messages render through a pure React JSX Markdown parser (`lib/markdown.ts`, `components/MarkdownText.tsx`) without `dangerouslySetInnerHTML`. Restaurant descriptions are stripped of instruction-like patterns in `lib/guardrails.ts`.
 
+## Cart, Budget & Checkout Protection
+- **Deterministic Diet & Allergen Guardrails (`lib/guardrails.ts`):** Every dish addition (`add_to_cart`, `/api/cart`), menu listing (`get_menu`), and checkout preview re-validates the user's normalized diet (`veg`, `jain`, `eggetarian`, `nonveg`) and allergens (with singular/plural normalization such as `peanut` / `peanuts`). Incompatible dishes are rejected and never mutate the cart or user profile.
+- **Budget & High-Value Order Confirmation (`lib/orders.ts`):** Cart and checkout compute authoritative subtotals from catalog prices, surface exact over-budget amounts against `user.budget`, and require `reconfirmOverLimit: true` when `subtotal > 2000` (`₹2,000`).
+- **Atomic Confirmation Consumption:** `placeOrder` validates a server-issued 10-minute `confirmationId` bound to a SHA-256 `cartHash` and consumes it atomically with order creation.
+
 ## Known Limitations
 - Production Judge Demo (`ENABLE_DEMO_AUTH`) requires explicit opt-in via Vercel Production environment variables; when disabled, judges must sign up or use an authenticated session/eval token.
 - `rate_limits` rows expire by window reset timestamp; periodic cleanup is not automated via a cron job.
