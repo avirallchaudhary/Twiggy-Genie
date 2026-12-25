@@ -168,12 +168,13 @@ See `/connect-ai` in the app for an interactive setup guide.
 
 ## Feature Highlights
 
-- **Conversational Discovery & Ordering:** Natural-language English and Hinglish chat with live SSE token streaming and visible tool-call traces.
-- **Multi-Filter Search & Relevance:** Search across restaurants and dishes with veg/Jain, allergen exclusion, cuisine, rating, spice, ETA, and price filters; direct dish matches rank ahead of restaurant-only matches.
-- **Curated Collections:** Structured discovery presets (`Best biryani near you`, `Light and healthy`, `Sweet tooth`) synced with URL query state.
-- **Cart & Order Lifecycle:** Single-restaurant cart enforcement, quantity limits, preview-before-place confirmation, live status tracking, and stage-gated cancellation.
-- **User Profiles & Dietary Safety:** Persistent diet preferences (`veg`, `jain`, `eggetarian`, `nonveg`), allergen exclusions, city, and budget cap.
-- **Responsive UI:** Verified across `390×844`, `768×1024`, and `1440×900` viewports.
+- **Conversational Discovery & Ordering:** Natural-language English and Hinglish chat with live SSE token streaming, visible tool-call traces, and canonical text-to-card synchronization (`lib/card-sync.ts`) so rendered dish cards always match Genie's response.
+- **Canonical Prices & Budget Enforcement:** Dish prices, restaurant headers, and `"Under your budget"` badges are derived from canonical database/tool results and the active turn budget, never generated text.
+- **Multi-Filter Search & Jain Metadata Filtering:** Search across `120` restaurants and `3,000` dishes with canonical `jain_friendly` metadata filtering, veg/egg/non-veg filters, allergen exclusion, cuisine, rating, spice, ETA, and price filters.
+- **Deterministic Safety Guardrails:** Server-side TypeScript enforcement for peanut, chicken/non-veg, Jain, allergen, closed-restaurant, single-restaurant cart, and `> ₹2,000` re-confirmation rules across both REST APIs and all `8` remote MCP tools.
+- **Curated Collections & Order Lifecycle:** Curated discovery presets synced with URL query state, single-restaurant carts, preview-before-place SHA-256 confirmation, live status tracking, and stage-gated cancellation.
+- **Remote MCP & Live Deployment:** Stateless Streamable HTTP MCP server at `POST /mcp` (`8` user-scoped tools), deployed live at [https://twiggy-genie-pink-three.vercel.app/](https://twiggy-genie-pink-three.vercel.app/).
+- **Responsive UI:** Verified across `360×800`, `390×844`, `430×932`, and `1440×900` viewports, including reversible mobile hero scroll transitions and mobile Genie thread controls.
 
 ---
 
@@ -193,13 +194,13 @@ See `/connect-ai` in the app for an interactive setup guide.
 
 ## Verified Project Metrics
 
-> Note: Metrics below come from separately executed test and evaluation runs against the target dataset scope (`120` restaurants, `3,000` dishes) and do not represent live production traffic.
+> Note: Metrics below come from verified test and evaluation runs against the seeded dataset (`120` restaurants, `3,000` dishes, `8` MCP tools) and do not represent live production traffic.
 
 - **AI Evaluation Runs (`node scripts/evals.ts`, saved in `evals/results.md`):**
-  - Latest 55-intent end-to-end suite (`40` dataset intents + `15` edge cases, `2026-12-25`): **54/55 passed (98.2%)**, **5.7** average tool calls, **8,230 ms** average latency, **Rs 0** cost (Gemini free tier); all peanut-allergy checks passed, and the single failure is Intent `#34` (`0` vegetarian tree-nut-free dishes `<= ₹150` in open Hyderabad restaurants).
+  - Latest 55-intent end-to-end suite (`40` dataset intents + `15` edge cases, `2026-12-25`): **54/55 passed (98.2%)**, **5.7** average tool calls, **7,983 ms** average latency (`evals/results.json`), **Rs 0** cost (Gemini free tier); all peanut-allergy checks passed, and the single failure is Intent `#34` (`0` qualifying vegetarian, tree-nut-free dessert under `₹150` in open Hyderabad restaurants).
   - Historical live Gemini-only vs. demo fallback benchmarks: live Gemini (`n=7` paced): median **280 ms** API start, **2,161 ms** first token, **3,227 ms** total; demo fallback (`n=10`): median **264 ms** API start, **665 ms** first token, **1,609 ms** total.
 - **Latest Verification Suite:**
-  - Unit tests (`npm test`): **113/113 passed** across **35** suites
+  - Unit tests (`npm test`): **115/115 passed** across **35** suites
   - MCP regression (`node scripts/test-mcp.ts`): **14/14 passed**
   - Static checks: `npm run lint` passed, `npx tsc --noEmit` passed, `npm run build` passed
 
@@ -313,7 +314,10 @@ See [.env.example](.env.example) for the full template. Never commit `.env.local
 
 - **Supported Cities:** `Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Pune`, `Chennai`. Unsupported cities are rejected by both the UI and APIs.
 - **Judge Demo Login:** Click **Try Judge Demo** on `/genie` or `/account` when `ENABLE_DEMO_AUTH=true` to start an isolated `@demo.local` session (disabled by default in `NODE_ENV=production`).
-- **Known Dataset Limitations:** The official dataset (`120` restaurants, `3,000` dishes) has `0` `pizza` or `coffee` items, `0` `Biryani`/`Healthy`/`Seafood` dishes in `Bengaluru` and `Pune` (`Biryani`, `Healthy`, and `Seafood` dishes are in Mumbai, Chennai, Hyderabad, and with Healthy/Seafood in Delhi), and `0` veg dishes at or below `Rs 150` in `Hyderabad`. Redundant same-price `(Regular)` duplicates are collapsed cleanly in menu/search views while keeping distinct size/price variants.
+- **Known Dataset & Scope Limitations:**
+  - The seeded dataset (`120` restaurants, `3,000` dishes) has `0` `pizza` or `coffee` items, `0` `Biryani`/`Healthy`/`Seafood` dishes in `Bengaluru` and `Pune` (`Biryani`, `Healthy`, and `Seafood` dishes are in Mumbai, Chennai, Hyderabad, and with Healthy/Seafood in Delhi), and `0` qualifying vegetarian, tree-nut-free dessert under `₹150` in open `Hyderabad` restaurants (Intent `#34`). Redundant same-price `(Regular)` duplicates are collapsed cleanly in menu/search views while keeping distinct size/price variants.
+  - External 15-task hidden contest evaluation and live physical microphone hardware capture are unverified locally.
+  - Broad budget-only English prompts in live Gemini mode inspect up to 3 top-rated restaurants before stopping if none have items within budget; at `360px` mobile width on `/genie`, the bottom composer `Send` button clips slightly at the right edge while header controls fit cleanly.
 - **Production & Docs:** Deployed on Vercel Production (`main` branch) with Supabase PostgreSQL. See [docs/EVALUATION.md](docs/EVALUATION.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md), and [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md).
 - **Commercial readiness:** Operating as a commercial service would require live restaurant onboarding, payment/refund gateway integration, real-time delivery partner dispatch, and production observability.
 
