@@ -42,6 +42,7 @@ interface ChatMessage {
   restaurants?: RestaurantCardItem[];
   dishes?: DishCardItem[];
   menuHeader?: MenuHeaderInfo;
+  appliedMaxPrice?: number;
 }
 
 interface ChatThread {
@@ -574,6 +575,10 @@ export function GenieWorkspace() {
               | RestaurantCardItem[]
               | undefined;
             const dishes = payload.data.dishes as DishCardItem[] | undefined;
+            const appliedMaxPrice =
+              typeof payload.data.applied_max_price === "number"
+                ? payload.data.applied_max_price
+                : undefined;
             const menuHeader =
               typeof payload.data.restaurant_name === "string"
                 ? {
@@ -594,10 +599,7 @@ export function GenieWorkspace() {
                       typeof payload.data.is_open === "boolean"
                         ? payload.data.is_open
                         : undefined,
-                    maxPrice:
-                      typeof payload.data.applied_max_price === "number"
-                        ? payload.data.applied_max_price
-                        : undefined,
+                    maxPrice: appliedMaxPrice,
                   }
                 : undefined;
 
@@ -609,14 +611,16 @@ export function GenieWorkspace() {
                       ? {
                           ...m,
                           restaurants: undefined,
-                          dishes: dishes ?? m.dishes,
-                          menuHeader: menuHeader ?? m.menuHeader,
+                          dishes: dishes ?? [],
+                          menuHeader,
+                          appliedMaxPrice,
                         }
                       : {
                           ...m,
-                          restaurants: restaurants ?? m.restaurants,
+                          restaurants: restaurants ?? [],
                           dishes: undefined,
                           menuHeader: undefined,
+                          appliedMaxPrice: undefined,
                         }
                     : m
                 ),
@@ -1286,7 +1290,11 @@ export function GenieWorkspace() {
                             dishes={msg.dishes}
                             menuHeader={msg.menuHeader}
                             cart={cart}
-                            userBudget={user?.budget ?? 500}
+                            userBudget={
+                              typeof msg.appliedMaxPrice === "number"
+                                ? Math.min(user?.budget ?? 500, msg.appliedMaxPrice)
+                                : (user?.budget ?? 500)
+                            }
                             onSelectRestaurant={(r) =>
                               void sendMessage(`Show menu for ${r.name} (${r.id})`)
                             }

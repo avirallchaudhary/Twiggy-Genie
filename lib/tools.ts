@@ -46,10 +46,13 @@ export async function executeCoreTool(
         normalizedCity = norm;
       }
 
+      const jainOnly = args.jain_only === true || user.diet === "jain";
+
       const results = searchRestaurants({
         city: normalizedCity,
         cuisine: typeof args.cuisine === "string" ? args.cuisine : undefined,
         vegOnly: typeof args.veg_only === "boolean" ? args.veg_only : undefined,
+        jainFriendly: jainOnly,
         maxPriceBand:
           typeof args.max_price_band === "number"
             ? args.max_price_band
@@ -85,7 +88,8 @@ export async function executeCoreTool(
         typeof args.restaurant_id === "string" ? args.restaurant_id : "";
       const maxPrice =
         typeof args.max_price === "number" ? args.max_price : undefined;
-      const menu = getMenu(restaurantId, { maxPrice });
+      const jainOnly = args.jain_only === true;
+      const menu = getMenu(restaurantId, { maxPrice, jainOnly });
       if (!menu) {
         return {
           ok: false,
@@ -293,6 +297,7 @@ export const GEMINI_TOOL_DECLARATIONS = [
         city: { type: "STRING" },
         cuisine: { type: "STRING" },
         veg_only: { type: "BOOLEAN" },
+        jain_only: { type: "BOOLEAN" },
         max_price_band: { type: "INTEGER" },
         min_rating: { type: "NUMBER" },
         open_only: { type: "BOOLEAN" },

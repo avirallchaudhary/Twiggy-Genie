@@ -1,5 +1,5 @@
 import { detectConversationLanguage } from "./language.ts";
-import { getCityCategorySummary } from "./search.ts";
+import { getCityCategorySummary, searchDishes } from "./search.ts";
 import type { UserProfile } from "./types.ts";
 
 export function buildSystemPrompt(
@@ -17,6 +17,12 @@ export function buildSystemPrompt(
     .filter((c) => c.dishCount === 0)
     .map((c) => c.cuisine)
     .join(", ");
+  const jainCount = searchDishes({
+    city: user.city,
+    openOnly: true,
+    vegType: "veg",
+    jainFriendly: true,
+  }).length;
 
   return [
     "You are Genie, the food ordering assistant for Twiggy Genie.",
@@ -39,8 +45,9 @@ export function buildSystemPrompt(
     "10. Avoid redundant tool calls: do not call get_menu for the same restaurant twice in one turn, and call only the minimum tools needed.",
     "11. Interpret Indian currency accurately: 1 lakh = 100000, 10 lakh = 1000000, 10 thousand / hazaar = 10000, 1 crore = 10000000. Never silently multiply or round amounts; ask to confirm if an amount is ambiguous.",
     "12. Base your reply strictly on actual tool results from this turn; if items were added to cart, report the exact count and subtotal added.",
+    "13. For Jain diet or Jain food requests, call search_restaurants with jain_only=true (do not pass query='jain' as a dish-name filter); verify dishes via jain_friendly metadata from get_menu.",
     "",
     `Current user profile: city=${user.city}, diet=${user.diet}, allergens=[${allergenList}], budget=Rs ${user.budget}.`,
-    `Available categories in ${user.city}: ${available || "none"}.${missing ? ` Not available in ${user.city}: ${missing} (never suggest or invent these for ${user.city}).` : ""}`,
+    `Available categories in ${user.city}: ${available || "none"}; Jain-friendly (${jainCount}).${missing ? ` Not available in ${user.city}: ${missing} (never suggest or invent these for ${user.city}).` : ""}`,
   ].join("\n");
 }

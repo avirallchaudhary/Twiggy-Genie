@@ -1,4 +1,9 @@
 import { viewCart } from "./cart.ts";
+import {
+  reconcileTurnCards,
+  type CanonicalDishCard,
+  type CanonicalMenuRecord,
+} from "./card-sync.ts";
 import { parseIndianCurrencyAmount } from "./currency.ts";
 import { detectConversationLanguage } from "./language.ts";
 import { computeSimulatedStatus } from "./orders.ts";
@@ -403,14 +408,21 @@ async function runDemoAgent(
     );
   const maxPrice = parseBudgetFromText(lower);
   const effectiveUser = await resolveEffectiveUser(user, userMsgs);
+  const jainRequested = /\bjain\b/i.test(lower) || effectiveUser.diet === "jain";
+  const demoTurnUser: UserProfile = jainRequested
+    ? { ...effectiveUser, diet: "jain" }
+    : effectiveUser;
 
   const vegOnly =
-    /\bveg\b/i.test(lower) || user.diet === "veg" || user.diet === "jain";
+    /\bveg\b/i.test(lower) ||
+    demoTurnUser.diet === "veg" ||
+    demoTurnUser.diet === "jain";
 
   const searchRes = await runTool("search_restaurants", {
     city,
     cuisine: cuisineMatch?.[1],
     veg_only: vegOnly,
+    jain_only: jainRequested,
     open_only: true,
   });
 
@@ -442,23 +454,26 @@ async function runDemoAgent(
     } | null = null;
 
     for (const candidate of restaurants) {
-      const inBudget = await executeCoreTool(effectiveUser, "get_menu", {
+      const inBudget = await executeCoreTool(demoTurnUser, "get_menu", {
         restaurant_id: candidate.id,
         max_price: maxPrice,
+        jain_only: jainRequested,
       });
-      const inBudgetDishes =
-        (inBudget.data.dishes as Array<{ price: number; not_orderable?: boolean }>) ?? [];
-      const orderableInBudget = inBudgetDishes.filter((d) => !d.not_orderable);
+      const safeInBudget = filterSafeCardData(inBudget.data, demoTurnUser);
+      const orderableInBudget =
+        (safeInBudget.dishes as Array<{ price: number }> | undefined) ?? [];
       if (orderableInBudget.length > 0 && !bestInBudget) {
         bestInBudget = { restaurant: candidate, dishes: orderableInBudget };
         break;
       }
 
-      const fullMenu = await executeCoreTool(effectiveUser, "get_menu", {
+      const fullMenu = await executeCoreTool(demoTurnUser, "get_menu", {
         restaurant_id: candidate.id,
+        jain_only: jainRequested,
       });
+      const safeFull = filterSafeCardData(fullMenu.data, demoTurnUser);
       const allDishes =
-        (fullMenu.data.dishes as Array<Record<string, unknown> & { price: number }>) ??
+        (safeFull.dishes as Array<Record<string, unknown> & { price: number }>) ??
         [];
       if (allDishes.length > 0) {
         const sorted = [...allDishes].sort((a, b) => a.price - b.price);
@@ -477,10 +492,12 @@ async function runDemoAgent(
     }
 
     if (bestInBudget) {
-      const menuRes = await executeCoreTool(effectiveUser, "get_menu", {
+      const menuRes = await executeCoreTool(demoTurnUser, "get_menu", {
         restaurant_id: bestInBudget.restaurant.id,
         max_price: maxPrice,
+        jain_only: jainRequested,
       });
+      const safeCards = filterSafeCardData(menuRes.data, demoTurnUser);
       emit({
         type: "tool_result",
         tool: "get_menu",
@@ -492,11 +509,11 @@ async function runDemoAgent(
         type: "cards",
         tool: "get_menu",
         data: {
-          ...filterSafeCardData(menuRes.data, effectiveUser),
+          ...safeCards,
           applied_max_price: maxPrice,
         },
       });
-      const shown = (menuRes.data.dishes as Array<{ price: number }>) ?? [];
+      const shown = (safeCards.dishes as Array<{ price: number }>) ?? [];
       const cheapest = shown[0]?.price ?? maxPrice;
       const cuisineLabel = cuisineMatch ? ` ${cuisineMatch[1]}` : "";
       return hinglish
@@ -511,24 +528,38 @@ async function runDemoAgent(
     }
   }
 
-  const chosen = restaurants[0];
-  const menuRes = await executeCoreTool(effectiveUser, "get_menu", {
-    restaurant_id: chosen.id,
-  });
-  emit({
-    type: "tool_result",
-    tool: "get_menu",
-    summary: menuRes.summary,
-    ok: menuRes.ok,
-    data: menuRes.data,
-  });
-  const safeCards = filterSafeCardData(menuRes.data, effectiveUser);
-  emit({ type: "cards", tool: "get_menu", data: safeCards });
-  const dishCount = ((safeCards.dishes as unknown[]) ?? []).length;
+  for (const candidate of restaurants) {
+    const menuRes = await executeCoreTool(demoTurnUser, "get_menu", {
+      restaurant_id: candidate.id,
+      jain_only: jainRequested,
+    });
+    const safeCards = filterSafeCardData(menuRes.data, demoTurnUser);
+    const dishCount = ((safeCards.dishes as unknown[]) ?? []).length;
+    if (dishCount === 0) continue;
+    emit({
+      type: "tool_result",
+      tool: "get_menu",
+      summary: menuRes.summary,
+      ok: menuRes.ok,
+      data: menuRes.data,
+    });
+    emit({
+      type: "cards",
+      tool: "get_menu",
+      data: {
+        ...safeCards,
+        applied_max_price: demoTurnUser.budget,
+      },
+    });
+
+    return hinglish
+      ? `${city} me ${restaurants.length} khule restaurant mile. ${candidate.name} ki ${dishCount} dishes ye rahi, Add dabao.`
+      : `Found ${restaurants.length} open restaurants in ${city}. Showing ${dishCount} dishes from ${candidate.name} — tap Add on any dish.`;
+  }
 
   return hinglish
-    ? `${city} me ${restaurants.length} khule restaurant mile. ${chosen.name} ki ${dishCount} dishes ye rahi, Add dabao.`
-    : `Found ${restaurants.length} open restaurants in ${city}. Showing ${dishCount} dishes from ${chosen.name} — tap Add on any dish.`;
+    ? `${city} me aapke ${demoTurnUser.diet} profile ke hisaab se abhi koi safe dish nahi mili.`
+    : `No safe ${demoTurnUser.diet} dishes found in ${city} right now.`;
 }
 
 function filterSafeCardData(
@@ -637,12 +668,18 @@ export async function runAgentTurn(
   const effectiveUser = await resolveEffectiveUser(user, userMsgs);
   const requestedBudget = resolveTurnBudget(userMsgs, effectiveUser.budget);
   const detectedLang = detectConversationLanguage(userMsgs);
-  const turnUser =
-    requestedBudget !== undefined
-      ? { ...effectiveUser, budget: requestedBudget }
-      : effectiveUser;
+  const lastUserText = userMsgs[userMsgs.length - 1] ?? "";
+  const jainRequested =
+    effectiveUser.diet === "jain" || /\bjain\b/i.test(lastUserText);
+  const turnUser: UserProfile = {
+    ...effectiveUser,
+    ...(requestedBudget !== undefined ? { budget: requestedBudget } : {}),
+    ...(jainRequested ? { diet: "jain" as const } : {}),
+  };
   const systemPrompt = buildSystemPrompt(turnUser, userMsgs);
   const turnToolCache = new Map<string, ToolExecutionResult>();
+  const turnMenus: CanonicalMenuRecord[] = [];
+  let turnRestaurants: Array<Record<string, unknown>> = [];
   const addedSummaries: string[] = [];
   const failedOps: string[] = [];
   let emptyMenuCount = 0;
@@ -660,6 +697,9 @@ export async function runAgentTurn(
         typeof args.max_price === "number"
           ? Math.min(args.max_price, requestedBudget)
           : requestedBudget;
+    }
+    if (jainRequested && (name === "search_restaurants" || name === "get_menu")) {
+      effectiveArgs.jain_only = true;
     }
     if (READ_ONLY_TOOLS.has(name)) {
       const key = `${name}:${JSON.stringify(effectiveArgs)}`;
@@ -696,8 +736,21 @@ export async function runAgentTurn(
     const functionCalls = parts.filter((p) => p.functionCall);
 
     if (functionCalls.length === 0) {
-      const replyText = streamedRoundText.trim();
-      return replyText || "Done.";
+      const replyText = streamedRoundText.trim() || "Done.";
+      const reconciled = reconcileTurnCards(
+        replyText,
+        turnMenus,
+        turnRestaurants,
+        turnUser.budget
+      );
+      if (reconciled) {
+        emit({
+          type: "cards",
+          tool: reconciled.tool,
+          data: reconciled.data,
+        });
+      }
+      return replyText;
     }
 
     contents.push({ role: "model", parts });
@@ -754,7 +807,9 @@ export async function runAgentTurn(
         data: result.data,
       });
 
-      if (name === "search_restaurants" || name === "get_menu") {
+      if (name === "search_restaurants" && Array.isArray(result.data.restaurants)) {
+        turnRestaurants = result.data.restaurants as Array<Record<string, unknown>>;
+      } else if (name === "get_menu" && result.ok) {
         const safeData = filterSafeCardData(result.data, turnUser);
         if (
           requestedBudget !== undefined &&
@@ -763,13 +818,30 @@ export async function runAgentTurn(
           safeData.dishes = (
             safeData.dishes as Array<Record<string, unknown> & { price: number }>
           ).filter((d) => d.price <= requestedBudget);
-          safeData.applied_max_price = requestedBudget;
         }
-        emit({
-          type: "cards",
-          tool: name,
-          data: safeData,
-        });
+        if (
+          typeof safeData.restaurant_id === "string" &&
+          typeof safeData.restaurant_name === "string" &&
+          Array.isArray(safeData.dishes)
+        ) {
+          turnMenus.push({
+            restaurant_id: safeData.restaurant_id,
+            restaurant_name: safeData.restaurant_name,
+            cuisine:
+              typeof safeData.cuisine === "string" ? safeData.cuisine : undefined,
+            rating:
+              typeof safeData.rating === "number" ? safeData.rating : undefined,
+            eta_minutes:
+              typeof safeData.eta_minutes === "number"
+                ? safeData.eta_minutes
+                : undefined,
+            is_open:
+              typeof safeData.is_open === "boolean"
+                ? safeData.is_open
+                : undefined,
+            dishes: safeData.dishes as CanonicalDishCard[],
+          });
+        }
       }
 
       let toolResponseData = result.data;

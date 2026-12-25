@@ -43,10 +43,18 @@ export interface SearchRestaurantsInput {
   city?: string;
   cuisine?: string;
   vegOnly?: boolean;
+  jainFriendly?: boolean;
   maxPriceBand?: number;
   minRating?: number;
   openOnly?: boolean;
   query?: string;
+}
+
+function isJainQueryText(query?: string): boolean {
+  if (!query) return false;
+  return /^jain(?:\s+(?:food|khana|dishes?|menu|options?|friendly))?$/i.test(
+    query.trim()
+  );
 }
 
 export interface RestaurantSearchResult extends Restaurant {
@@ -76,8 +84,17 @@ export function searchRestaurants(
       }
 
       const dishes = getDishesByRestaurant(r.id);
+      const effectiveJain =
+        Boolean(filters.jainFriendly) || isJainQueryText(queryLower);
 
       if (filters.vegOnly && !dishes.some((d) => d.veg_type === "veg")) {
+        return false;
+      }
+
+      if (
+        effectiveJain &&
+        !dishes.some((d) => d.veg_type === "veg" && d.jain_friendly)
+      ) {
         return false;
       }
 
@@ -90,12 +107,13 @@ export function searchRestaurants(
         const dishMatches = dishes.some(
           (d) =>
             dishMatchesCuisineFilter(d.name, r.cuisine, cuisineLower) &&
-            (!filters.vegOnly || d.veg_type === "veg")
+            (!filters.vegOnly || d.veg_type === "veg") &&
+            (!effectiveJain || (d.veg_type === "veg" && d.jain_friendly))
         );
         if (!cuisineMatches && !dishMatches) return false;
       }
 
-      if (queryLower) {
+      if (queryLower && !isJainQueryText(queryLower)) {
         const haystack = `${r.name} ${r.cuisine} ${r.city}`.toLowerCase();
         const synonyms = QUERY_SYNONYMS[queryLower] ?? [];
         const dishMatches = dishes.some((d) => {
@@ -132,7 +150,7 @@ export interface RestaurantMenuResult {
 
 export function getMenu(
   restaurantId: string,
-  options: { vegOnly?: boolean; maxPrice?: number } = {}
+  options: { vegOnly?: boolean; jainOnly?: boolean; maxPrice?: number } = {}
 ): RestaurantMenuResult | null {
   const restaurant = getRestaurantById(restaurantId);
   if (!restaurant) return null;
@@ -140,6 +158,9 @@ export function getMenu(
   const travelMinutes = estimateTravelMinutes(restaurant);
   const filtered = getDishesByRestaurant(restaurantId).filter((d) => {
     if (options.vegOnly && d.veg_type !== "veg") return false;
+    if (options.jainOnly && (!d.jain_friendly || d.veg_type !== "veg")) {
+      return false;
+    }
     if (options.maxPrice !== undefined && d.price > options.maxPrice) {
       return false;
     }
