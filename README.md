@@ -4,6 +4,22 @@
 
 *Discover food. Talk naturally. Order intelligently.*
 
+## Judge Quick Start
+
+### Live Demo — No Password Required
+
+1. Open [https://twiggy-genie-pink-three.vercel.app/](https://twiggy-genie-pink-three.vercel.app/) and open `/genie` (**Try Genie free**) or `/account` (**Sign in**).
+2. Click **Try Judge Demo**.
+3. No signup, email or password is required.
+
+### AI Usage Log
+
+[Read AI Usage Log](docs/AI_USAGE_LOG.md)
+
+Documents the AI tools used during runtime and development, their roles, human review responsibilities, verification methods, and corrections made during development.
+
+---
+
 - **Live Production URL:** [https://twiggy-genie-pink-three.vercel.app/](https://twiggy-genie-pink-three.vercel.app/) (`main` branch)
 - **Public Evaluation Dashboard:** `/evaluations`
 - **External AI / MCP Setup Guide:** `/connect-ai`
